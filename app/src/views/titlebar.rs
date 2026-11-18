@@ -297,7 +297,7 @@ pub fn titlebar(
         .selected(settings_open)
         .on_click(move |_, cx| {
             settings_state.update(cx, |state, cx| {
-                state.open_settings(SettingsTab::AgentsMcp, cx);
+                state.open_settings(SettingsTab::Agents, cx);
                 cx.notify();
             });
         });

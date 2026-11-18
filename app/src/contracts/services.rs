@@ -4,28 +4,28 @@
 use crate::client::{Core, CoreError, ServerStream};
 
 use super::local_v1::{
-    AdvanceFeatureRequest, AdvanceFeatureResponse, ApplyPolterRequest, ApplyPolterResponse,
-    ArchiveMilestoneRequest, ArchiveMilestoneResponse, ArchiveProjectRequest,
-    ArchiveProjectResponse, CheckRequest, CheckResponse, CompileContextRequest,
-    CompileContextResponse, CompleteHostAgentRunRequest, CompleteHostAgentRunResponse,
-    CreateCanvasRequest, CreateCanvasResponse, CreateFeatureRequest, CreateFeatureResponse,
-    CreateMilestoneRequest, CreateMilestoneResponse, DeleteCanvasRequest, DeleteCanvasResponse,
-    DeleteKnowledgeLinkRequest, DeleteKnowledgeLinkResponse, DeleteKnowledgeRequest,
-    DeleteKnowledgeResponse, DeleteSavedFilterRequest, DeleteSavedFilterResponse,
-    EndSessionRequest, EndSessionResponse, ExportProjectionsRequest, ExportProjectionsResponse,
-    FileContextRequest, FileContextResponse, GetAgentRunRequest, GetAgentRunResponse,
-    GetAgentSetupRequest, GetAgentSetupResponse, GetCanvasRequest, GetCanvasResponse,
-    GetEntityRequest, GetEntityResponse, GetProjectSettingsRequest, GetProjectSettingsResponse,
-    GetRuleRequest, GetRuleResponse, GetStoreHealthRequest, GetStoreHealthResponse,
-    InitProjectRequest, InitProjectResponse, LinkTaskCommitRequest, LinkTaskCommitResponse,
-    LintPolterRequest, LintPolterResponse, ListAgentRunsRequest, ListAgentRunsResponse,
-    ListAgentSessionsRequest, ListAgentSessionsResponse, ListAgentToolCallsRequest,
-    ListAgentToolCallsResponse, ListCanvasTypesRequest, ListCanvasTypesResponse,
-    ListCanvasesRequest, ListCanvasesResponse, ListCardCommitsRequest, ListCardCommitsResponse,
-    ListChangesRequest, ListChangesResponse, ListEntitiesRequest, ListEntitiesResponse,
-    ListHookSwitchesRequest, ListHookSwitchesResponse, ListHostCardsRequest, ListHostCardsResponse,
-    ListHostProjectsRequest, ListHostProjectsResponse, ListInboxRequest, ListInboxResponse,
-    ListKnowledgeLinksRequest, ListKnowledgeLinksResponse, ListKnowledgeRequest,
+    AdvanceFeatureRequest, AdvanceFeatureResponse, ApplyAgentSetupRequest, ApplyAgentSetupResponse,
+    ApplyPolterRequest, ApplyPolterResponse, ArchiveMilestoneRequest, ArchiveMilestoneResponse,
+    ArchiveProjectRequest, ArchiveProjectResponse, CheckRequest, CheckResponse,
+    CompileContextRequest, CompileContextResponse, CompleteHostAgentRunRequest,
+    CompleteHostAgentRunResponse, CreateCanvasRequest, CreateCanvasResponse, CreateFeatureRequest,
+    CreateFeatureResponse, CreateMilestoneRequest, CreateMilestoneResponse, DeleteCanvasRequest,
+    DeleteCanvasResponse, DeleteKnowledgeLinkRequest, DeleteKnowledgeLinkResponse,
+    DeleteKnowledgeRequest, DeleteKnowledgeResponse, DeleteSavedFilterRequest,
+    DeleteSavedFilterResponse, EndSessionRequest, EndSessionResponse, ExportProjectionsRequest,
+    ExportProjectionsResponse, FileContextRequest, FileContextResponse, GetAgentRunRequest,
+    GetAgentRunResponse, GetAgentSetupRequest, GetAgentSetupResponse, GetCanvasRequest,
+    GetCanvasResponse, GetEntityRequest, GetEntityResponse, GetProjectSettingsRequest,
+    GetProjectSettingsResponse, GetRuleRequest, GetRuleResponse, GetStoreHealthRequest,
+    GetStoreHealthResponse, InitProjectRequest, InitProjectResponse, LinkTaskCommitRequest,
+    LinkTaskCommitResponse, LintPolterRequest, LintPolterResponse, ListAgentRunsRequest,
+    ListAgentRunsResponse, ListAgentSessionsRequest, ListAgentSessionsResponse,
+    ListAgentToolCallsRequest, ListAgentToolCallsResponse, ListCanvasTypesRequest,
+    ListCanvasTypesResponse, ListCanvasesRequest, ListCanvasesResponse, ListCardCommitsRequest,
+    ListCardCommitsResponse, ListChangesRequest, ListChangesResponse, ListEntitiesRequest,
+    ListEntitiesResponse, ListHookSwitchesRequest, ListHookSwitchesResponse, ListHostCardsRequest,
+    ListHostCardsResponse, ListHostProjectsRequest, ListHostProjectsResponse, ListInboxRequest,
+    ListInboxResponse, ListKnowledgeLinksRequest, ListKnowledgeLinksResponse, ListKnowledgeRequest,
     ListKnowledgeResponse, ListMcpSessionsRequest, ListMcpSessionsResponse, ListMilestonesRequest,
     ListMilestonesResponse, ListProjectReposRequest, ListProjectReposResponse, ListProjectsRequest,
     ListProjectsResponse, ListRelationshipsRequest, ListRelationshipsResponse, ListRulesRequest,
@@ -122,6 +122,16 @@ impl AgentRunService<'_> {
     ) -> Result<GetAgentSetupResponse, CoreError> {
         self.0
             .unary("polterware.local.v1.AgentRunService/GetAgentSetup", request)
+    }
+
+    pub fn apply_agent_setup(
+        &self,
+        request: &ApplyAgentSetupRequest,
+    ) -> Result<ApplyAgentSetupResponse, CoreError> {
+        self.0.unary(
+            "polterware.local.v1.AgentRunService/ApplyAgentSetup",
+            request,
+        )
     }
 
     pub fn list_hook_switches(

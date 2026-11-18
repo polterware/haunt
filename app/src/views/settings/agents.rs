@@ -1,132 +1,241 @@
-//! App settings' Agents pages (`agents-settings-panel.tsx`): the MCP server (`McpStatusCard`:
-//! the local helper and its process, the database it serves, each MCP client this computer
-//! has and whether it points here, and the command and Cursor config a client pastes), Agent
-//! setup (`AgentSetupCard`: the setup doctor's checks, each with the command that fixes it),
-//! Hooks (the plugin's hook switches), and the AI skill (`SkillCard`: the instructions for an
-//! agent without the plugin, to copy or save).
+//! App settings › Agents (`SettingsTab::Agents`): one page with five sections in Dispatch's
+//! composition — Command line (`polterware` on PATH), Skill (`polter` across the agent skills
+//! folders), Claude Code plugin (`polterware` in the local marketplace), MCP server (the local
+//! helper, its process and database, per-client rows with agent avatars, and Copy command /
+//! Cursor config), and Session hooks (per-agent SessionStart hooks and the plugin hook switches).
+
+use std::rc::Rc;
 
 use gpui::{
     AnyElement, App, AppContext as _, ClipboardItem, Context, Entity, IntoElement, SharedString,
-    Window, div, prelude::*, px,
+    WeakEntity, Window, div, prelude::*, px,
 };
-use polterware_ui::button::{Button, ButtonKind, ButtonSize};
-use polterware_ui::chip::chip_rounded;
-use polterware_ui::icon_tile::{IconTile, TileTone};
+use polterware_ui::bots::agent_avatar;
+use polterware_ui::button::{ButtonKind, button};
+use polterware_ui::chip::chip;
+use polterware_ui::icon_tile::TileTone;
 use polterware_ui::icons::Icon;
-use polterware_ui::patterns::{settings_group, settings_row};
-use polterware_ui::skeleton::text_skeleton;
+use polterware_ui::patterns::SETTINGS_SECTION_GAP;
+use polterware_ui::skeleton::{SkeletonLayout, page_skeleton};
 use polterware_ui::switch::Switch;
 use polterware_ui::theme::{StatusTone, Theme};
 use polterware_ui::toast::ToastTone;
 
 use super::SettingsView;
-use super::project::{CHIP_RADIUS, muted_line};
-use crate::contracts::AgentSetup;
-use crate::mcp::McpClient;
+use crate::contracts::{AgentSetup, ClaudePlugin, CliInstall, SessionHook, SkillFolder};
+use crate::mcp::{McpClient, McpStatus};
 use crate::state::{AppState, Load};
 
-/// The skill's file name (`POLTERWARE_AI_SKILL_FILENAME`).
-const SKILL_FILE: &str = "polterware-ai-skill.md";
-
-/// `POLTERWARE_AI_SKILL_MARKDOWN`: the skill for agents without the plugin, pointing at the
-/// commands that describe themselves so it never drifts from the binary.
-pub const SKILL_MARKDOWN: &str = r#"# Polterware project context
-
-This project is tracked by Polterware, a local store of the project's Work cards, Structure, Rules, and change history. Read it through the `polterware` CLI (or the Polterware MCP server) instead of guessing.
-
-1. Start a session with `polterware status`.
-2. Before you work on a card, a Structure node, or a file, read `polterware brief <slug|path|file>`: the Rules you must follow, open tasks and questions, and the milestone, in one read.
-3. Find anything with `polterware search <terms>`.
-4. Write Work cards and Rules in Polter format: `polterware format` prints the core rules (topics: `structure`, `rules`, `feature`, `conflicts`); then `polterware apply <file|-> --dry-run` and apply. Every write needs a summary and a rationale.
-5. End with `polterware handoff --card <slug> --note "..."`.
-
-Over MCP the server has four tools: `polter.query` for the same reads ("brief …", "search …", "show <id>", "commits <slug>"), `polter.format`, `polter.apply` for Polter writes, and `doc.upsert` for docs with a Markdown body. `polterware --help` lists every command.
-
-`polterware setup claude` or `polterware setup codex` installs the full plugin: this skill with the format embedded, the hooks, and the MCP server.
-
-Polterware never stores credentials; do not ask it for secrets.
-"#;
-
-/// One row of the setup doctor (`setupChecks`).
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct Check {
-    label: &'static str,
-    ok: bool,
-    state: String,
-    hint: Option<String>,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InstallState {
+    Current,
+    Outdated,
+    Missing,
 }
 
-/// `setupChecks`: what is ready, and the command that fixes what is not.
-fn setup_checks(setup: &AgentSetup) -> Vec<Check> {
-    let check = |label, ok, state: &str, hint: Option<&str>| Check {
-        label,
-        ok,
-        state: state.to_string(),
-        hint: hint.map(str::to_string),
-    };
-    let mut checks = vec![if setup.polterware_path.is_empty() {
-        check(
-            "polterware on PATH",
-            false,
-            "Missing",
-            Some("Hooks skip themselves until it is on PATH."),
-        )
-    } else {
-        check("polterware on PATH", true, "Found", None)
-    }];
-    checks.push(if setup.claude_path.is_empty() {
-        check("Claude Code", false, "Not detected", None)
-    } else if !setup.problem.is_empty() {
-        check("Claude plugin", false, "Unreadable", Some(&setup.problem))
-    } else if !setup.plugin_installed {
-        check(
-            "Claude plugin",
-            false,
-            "Not installed",
-            Some("polterware setup claude"),
-        )
-    } else if setup.plugin_version != setup.embedded_version {
-        check(
-            "Claude plugin",
-            false,
-            &format!("{} behind {}", setup.plugin_version, setup.embedded_version),
-            Some("polterware setup claude"),
-        )
-    } else if setup.plugin_enabled {
-        check(
-            "Claude plugin",
-            true,
-            &format!("{} enabled", setup.plugin_version),
-            None,
-        )
-    } else {
-        check(
-            "Claude plugin",
-            false,
-            &format!("{} disabled", setup.plugin_version),
-            Some("polterware setup claude --enable"),
-        )
-    });
-    checks.push(if setup.skill_ready {
-        check("Codex skill", true, "Installed", None)
-    } else {
-        check(
-            "Codex skill",
-            false,
-            "Not installed",
-            Some("polterware setup codex"),
-        )
-    });
-    checks
+impl InstallState {
+    pub fn from_wire(value: &str) -> Self {
+        match value {
+            "current" => Self::Current,
+            "outdated" => Self::Outdated,
+            _ => Self::Missing,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Current => "Current",
+            Self::Outdated => "Outdated",
+            Self::Missing => "Not installed",
+        }
+    }
+
+    pub fn action_label(self) -> Option<&'static str> {
+        match self {
+            Self::Outdated => Some("Update"),
+            Self::Missing => Some("Install"),
+            Self::Current => None,
+        }
+    }
 }
 
-/// A hint that copies on click is a command (`looksLikeCommand`).
-fn is_command(hint: &str) -> bool {
-    hint.starts_with("polterware ")
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CliState {
+    Linked,
+    Other,
+    Missing,
+}
+
+impl CliState {
+    pub fn from_wire(value: &str) -> Self {
+        match value {
+            "linked" => Self::Linked,
+            "other" => Self::Other,
+            _ => Self::Missing,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Linked => "Linked",
+            Self::Other => "Another copy",
+            Self::Missing => "Not installed",
+        }
+    }
+
+    pub fn action_label(self) -> Option<&'static str> {
+        match self {
+            Self::Other => Some("Replace"),
+            Self::Missing => Some("Install"),
+            Self::Linked => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PluginState {
+    Current,
+    Outdated,
+    Disabled,
+    NotInstalled,
+    NoClaude,
+}
+
+impl PluginState {
+    pub fn from_wire(value: &str) -> Self {
+        match value {
+            "current" => Self::Current,
+            "outdated" => Self::Outdated,
+            "disabled" => Self::Disabled,
+            "no_claude" => Self::NoClaude,
+            _ => Self::NotInstalled,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Current => "Current",
+            Self::Outdated => "Outdated",
+            Self::Disabled => "Disabled",
+            Self::NotInstalled => "Not installed",
+            Self::NoClaude => "Claude Code not found",
+        }
+    }
+
+    pub fn action_label(self) -> Option<&'static str> {
+        match self {
+            Self::Outdated => Some("Update"),
+            Self::Disabled => Some("Enable"),
+            Self::NotInstalled => Some("Install"),
+            Self::Current => Some("Remove"),
+            Self::NoClaude => None,
+        }
+    }
+}
+
+pub fn agent_label(agent: &str) -> String {
+    match agent {
+        "claude" => "Claude Code".to_string(),
+        "cursor" => "Cursor".to_string(),
+        "codex" => "Codex".to_string(),
+        "grok" => "Grok".to_string(),
+        "antigravity" => "Antigravity".to_string(),
+        "opencode" => "OpenCode".to_string(),
+        "gemini" => "Gemini CLI".to_string(),
+        "qwen" => "Qwen Code".to_string(),
+        "pi" => "Pi".to_string(),
+        "kimi" => "Kimi Code".to_string(),
+        "copilot" => "Copilot".to_string(),
+        other => other.to_string(),
+    }
+}
+
+pub fn folder_agents_label(agents: &[String]) -> String {
+    agents
+        .iter()
+        .map(|agent| agent_label(agent))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// The agents of a skills folder to name: those on this machine, or every reader when none
+/// of them is.
+pub fn skill_readers<'a>(skill: &'a SkillFolder, present: &[String]) -> Vec<&'a String> {
+    let here: Vec<&String> = skill
+        .agents
+        .iter()
+        .filter(|agent| present.contains(agent))
+        .collect();
+    if here.is_empty() {
+        skill.agents.iter().collect()
+    } else {
+        here
+    }
+}
+
+/// Whether a folder Polterware installs into lacks the current skill.
+pub fn skills_need_install(skills: &[SkillFolder]) -> bool {
+    skills
+        .iter()
+        .any(|skill| !skill.extra && InstallState::from_wire(&skill.state) != InstallState::Current)
+}
+
+pub fn cli_description(cli: &CliInstall) -> String {
+    if CliState::from_wire(&cli.state) == CliState::Other {
+        format!("{} is another copy ({}).", cli.path, cli.target)
+    } else {
+        cli.path.clone()
+    }
+}
+
+pub fn plugin_description(plugin: &ClaudePlugin) -> String {
+    let dir = home_relative(&plugin.dir);
+    let state = PluginState::from_wire(&plugin.state);
+    if !plugin.problem.is_empty() {
+        format!("{dir} · {}", plugin.problem)
+    } else if state == PluginState::Outdated
+        && !plugin.version.is_empty()
+        && !plugin.embedded_version.is_empty()
+    {
+        format!(
+            "{dir} · {} behind {}",
+            plugin.version, plugin.embedded_version
+        )
+    } else if state == PluginState::Disabled && !plugin.version.is_empty() {
+        format!("{dir} · {} disabled", plugin.version)
+    } else if state == PluginState::Current && !plugin.version.is_empty() {
+        format!("{dir} · {}", plugin.version)
+    } else {
+        dir
+    }
+}
+
+pub fn hook_points_elsewhere(hook: &SessionHook) -> bool {
+    hook.on && !hook.current
+}
+
+/// What an agent asks of its hook, said under the file it lives in.
+pub fn hook_note(agent: &str) -> Option<&'static str> {
+    match agent {
+        "codex" => Some("Codex asks you to trust it once in /hooks."),
+        "grok" => Some("Grok also runs Claude Code's and Cursor's hooks; it reads the line once."),
+        _ => None,
+    }
+}
+
+/// A path under the home folder as `~/…`.
+pub fn home_relative(path: &str) -> String {
+    match std::env::var("HOME") {
+        Ok(home) if !home.is_empty() => match path.strip_prefix(&home) {
+            Some(rest) if rest.is_empty() || rest.starts_with('/') => format!("~{rest}"),
+            _ => path.to_string(),
+        },
+        _ => path.to_string(),
+    }
 }
 
 /// `truncatePath`: the path's end, at most `max` characters.
-fn truncate_path(path: &str, max: usize) -> String {
+pub fn truncate_path(path: &str, max: usize) -> String {
     if path.is_empty() {
         return "\u{2014}".into();
     }
@@ -138,13 +247,175 @@ fn truncate_path(path: &str, max: usize) -> String {
     format!("\u{2026}{tail}")
 }
 
-/// `CLIENT_STATE`'s tone.
+fn install_tone(state: InstallState) -> StatusTone {
+    match state {
+        InstallState::Current => StatusTone::Ok,
+        InstallState::Outdated => StatusTone::Warn,
+        InstallState::Missing => StatusTone::Muted,
+    }
+}
+
+fn plugin_tone(state: PluginState) -> StatusTone {
+    match state {
+        PluginState::Current => StatusTone::Ok,
+        PluginState::Outdated | PluginState::Disabled => StatusTone::Warn,
+        PluginState::NotInstalled | PluginState::NoClaude => StatusTone::Muted,
+    }
+}
+
+fn cli_tone(state: CliState) -> StatusTone {
+    match state {
+        CliState::Linked => StatusTone::Ok,
+        CliState::Other => StatusTone::Warn,
+        CliState::Missing => StatusTone::Muted,
+    }
+}
+
 fn client_tone(client: &McpClient) -> StatusTone {
     match client.status.as_str() {
         "configured" => StatusTone::Ok,
         "configured_other" => StatusTone::Warn,
         _ => StatusTone::Muted,
     }
+}
+
+/// A settings section as a card: its tile, title and description, an optional action, and
+/// its rows (`polterware_ui::patterns::SettingsSection`), wrapped in a `settings_anchor`.
+pub fn settings_section(
+    icon: Icon,
+    tone: TileTone,
+    title: impl Into<SharedString>,
+    description: impl Into<SharedString>,
+    action: Option<AnyElement>,
+    body: impl IntoElement,
+    _cx: &App,
+) -> AnyElement {
+    let title: SharedString = title.into();
+    let mut section = polterware_ui::patterns::settings_section(title.clone())
+        .description(description)
+        .icon(icon, tone)
+        .child(body);
+    if let Some(action) = action {
+        section = section.action(action);
+    }
+    polterware_ui::patterns::settings_anchor(title, section).into_any_element()
+}
+
+/// A settings row whose label is an arbitrary element (such as monospace text or agent avatars
+/// beside a path), matching Dispatch's `ui::parts::settings::settings_row`.
+pub fn settings_row(
+    label: impl IntoElement,
+    description: Option<SharedString>,
+    trailing: impl IntoElement,
+    cx: &App,
+) -> AnyElement {
+    let theme = Theme::global(cx);
+    let mut text = div()
+        .flex_1()
+        .min_w(px(0.0))
+        .flex()
+        .flex_col()
+        .justify_center()
+        .gap(px(2.0))
+        .child(
+            div()
+                .text_size(px(theme.font_size_sm))
+                .text_color(theme.color_text_primary)
+                .child(label),
+        );
+    if let Some(description) = description.filter(|text| !text.is_empty()) {
+        text = text.child(
+            div()
+                .text_size(px(theme.font_size_xs))
+                .text_color(theme.color_text_muted)
+                .child(description),
+        );
+    }
+    div()
+        .min_h(px(theme.row_height))
+        .w_full()
+        .py(px(theme.space_2))
+        .flex()
+        .items_center()
+        .gap(px(theme.space_3))
+        .child(text)
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(0.0))
+                .flex()
+                .flex_wrap()
+                .justify_end()
+                .items_center()
+                .gap(px(theme.space_2))
+                .child(trailing),
+        )
+        .into_any_element()
+}
+
+fn note(text: &str, theme: Theme) -> AnyElement {
+    div()
+        .text_size(px(theme.font_size_sm))
+        .text_color(theme.color_text_muted)
+        .child(text.to_string())
+        .into_any_element()
+}
+
+fn text_or_none(text: &str) -> Option<SharedString> {
+    if text.is_empty() {
+        None
+    } else {
+        Some(text.to_string().into())
+    }
+}
+
+fn settings_skeleton(rows: usize) -> AnyElement {
+    page_skeleton(SkeletonLayout::Table)
+        .without_toolbar()
+        .rows(rows)
+        .into_any_element()
+}
+
+fn click(
+    view: WeakEntity<SettingsView>,
+    f: impl Fn(&mut SettingsView, &mut Context<SettingsView>) + 'static,
+) -> Rc<dyn Fn(&mut Window, &mut App)> {
+    let f = Rc::new(f);
+    Rc::new(move |_, app| {
+        let view = view.clone();
+        let f = f.clone();
+        app.defer(move |app| {
+            if let Some(view) = view.upgrade() {
+                let _ = view.update(app, |this, cx| f(this, cx));
+            }
+        });
+    })
+}
+
+fn gated(
+    enabled: bool,
+    view: WeakEntity<SettingsView>,
+    f: impl Fn(&mut SettingsView, &mut Context<SettingsView>) + 'static,
+) -> Rc<dyn Fn(&mut Window, &mut App)> {
+    click(view, move |this, cx| {
+        if enabled {
+            f(this, cx);
+        }
+    })
+}
+
+fn dim_button(
+    id: impl Into<gpui::ElementId>,
+    label: &str,
+    kind: ButtonKind,
+    enabled: bool,
+    on_click: Rc<dyn Fn(&mut Window, &mut App)>,
+    cx: &App,
+) -> AnyElement {
+    div()
+        .when(!enabled, |row| row.opacity(0.45))
+        .child(button(id, label.to_string(), kind, on_click, cx))
+        .into_any_element()
 }
 
 /// Copies `text` and says what was copied.
@@ -157,166 +428,7 @@ fn copy(state: &Entity<AppState>, what: &str, text: String, cx: &mut App) {
     });
 }
 
-fn refresh_button(
-    id: &'static str,
-    disabled: bool,
-    on_click: impl Fn(&mut Window, &mut App) + 'static,
-) -> AnyElement {
-    Button::new(id, ButtonKind::Ghost)
-        .size(ButtonSize::Icon)
-        .icon(Icon::RefreshCw)
-        .tooltip("Refresh")
-        .disabled(disabled)
-        .on_click(on_click)
-        .into_any_element()
-}
-
 impl SettingsView {
-    pub(super) fn mcp_page(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = *Theme::global(cx);
-        let app = self.state.read(cx);
-        let status = app.mcp_status().cloned();
-        let clients = app
-            .mcp_clients()
-            .map(<[McpClient]>::to_vec)
-            .unwrap_or_default();
-        let busy = app.mcp_busy();
-        let running = status.as_ref().is_some_and(|status| status.running);
-        let state = self.state.clone();
-        let refresh_state = state.clone();
-        let mono = |text: String| {
-            div()
-                .font_family(theme.font_mono)
-                .text_size(px(12.0))
-                .text_color(theme.color_text_secondary)
-                .child(SharedString::from(text))
-        };
-        let lifecycle_state = state.clone();
-        let lifecycle = if running {
-            Button::new("settings-mcp-stop", ButtonKind::Secondary)
-                .size(ButtonSize::Sm)
-                .label("Stop")
-                .disabled(busy)
-                .on_click(move |_, cx| {
-                    lifecycle_state.update(cx, |state, cx| state.stop_mcp(cx));
-                })
-        } else {
-            Button::new("settings-mcp-start", ButtonKind::Primary)
-                .size(ButtonSize::Sm)
-                .label("Start")
-                .disabled(busy || status.is_none())
-                .on_click(move |_, cx| {
-                    lifecycle_state.update(cx, |state, cx| state.start_mcp(cx));
-                })
-        };
-        let chip = match &status {
-            None => chip_rounded("Checking", StatusTone::Muted, CHIP_RADIUS, cx),
-            Some(_) if running => chip_rounded("Running", StatusTone::Ok, CHIP_RADIUS, cx),
-            Some(_) => chip_rounded("Stopped", StatusTone::Muted, CHIP_RADIUS, cx),
-        };
-        let mut group = settings_group("MCP server")
-            .description(
-                "A local helper that lets MCP clients read and write this project through the core.",
-            )
-            .action(refresh_button("settings-mcp-refresh", busy, move |_, cx| {
-                refresh_state.update(cx, |state, cx| state.refresh_mcp(cx));
-            }))
-            .child(
-                settings_row("Local MCP helper")
-                    .icon(Icon::Plug, TileTone::Integration)
-                    .child(chip)
-                    .child(lifecycle),
-            )
-            .child(
-                settings_row("Process").icon(Icon::Cpu, TileTone::Neutral).child(mono(
-                    status
-                        .as_ref()
-                        .and_then(|status| status.pid)
-                        .map(|pid| format!("PID {pid}"))
-                        .unwrap_or_else(|| "\u{2014}".into()),
-                )),
-            )
-            .child(
-                settings_row("Database").icon(Icon::Database, TileTone::Data).child(
-                    div().max_w(px(260.0)).overflow_hidden().child(mono(truncate_path(
-                        status
-                            .as_ref()
-                            .map(|status| status.db_path.as_str())
-                            .unwrap_or_default(),
-                        56,
-                    ))),
-                ),
-            );
-        for client in &clients {
-            let set_state = state.clone();
-            let id = client.id.clone();
-            let mut row = settings_row(client.name.clone())
-                .description(client.error.clone())
-                .icon(Icon::Bot, TileTone::Execution)
-                .child(chip_rounded(
-                    client.label(),
-                    client_tone(client),
-                    CHIP_RADIUS,
-                    cx,
-                ));
-            if client.status != "not_installed" {
-                let configured = client.status == "configured";
-                row = row.child(
-                    Button::new(
-                        SharedString::from(format!("settings-mcp-client-{}", client.id)),
-                        if configured {
-                            ButtonKind::Ghost
-                        } else {
-                            ButtonKind::Secondary
-                        },
-                    )
-                    .size(ButtonSize::Sm)
-                    .label(if configured { "Remove" } else { "Set up" })
-                    .disabled(busy)
-                    .on_click(move |_, cx| {
-                        let id = id.clone();
-                        set_state.update(cx, |state, cx| state.set_mcp_client(id, !configured, cx));
-                    }),
-                );
-            }
-            group = group.child(row);
-        }
-        let command = status
-            .as_ref()
-            .map(|status| status.command.clone())
-            .unwrap_or_default();
-        let config = status
-            .as_ref()
-            .map(|status| status.cursor_config.clone())
-            .unwrap_or_default();
-        let (command_state, config_state) = (state.clone(), state.clone());
-        group
-            .child(
-                settings_row("Connect a client")
-                    .description("Paste into your agent's MCP settings.")
-                    .icon(Icon::SourceCodeIcon, TileTone::Neutral)
-                    .child(
-                        Button::new("settings-mcp-copy-command", ButtonKind::Ghost)
-                            .size(ButtonSize::Sm)
-                            .label("Copy command")
-                            .disabled(command.is_empty())
-                            .on_click(move |_, cx| {
-                                copy(&command_state, "Command", command.clone(), cx)
-                            }),
-                    )
-                    .child(
-                        Button::new("settings-mcp-copy-config", ButtonKind::Ghost)
-                            .size(ButtonSize::Sm)
-                            .label("Copy Cursor config")
-                            .disabled(config.is_empty())
-                            .on_click(move |_, cx| {
-                                copy(&config_state, "Cursor config", config.clone(), cx)
-                            }),
-                    ),
-            )
-            .into_any_element()
-    }
-
     fn setup(&self, cx: &App) -> (Option<AgentSetup>, bool) {
         match self.state.read(cx).agent_setup() {
             Load::Ready(setup) => (Some(setup.clone()), true),
@@ -325,134 +437,65 @@ impl SettingsView {
         }
     }
 
-    pub(super) fn setup_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let theme = *Theme::global(cx);
-        let (setup, loaded) = self.setup(cx);
-        let refresh_state = self.state.clone();
-        let mut group = settings_group("Agent setup")
-            .description(
-                "What Claude Code and Codex need to read this project. Copy a fix and run it in your terminal.",
-            )
-            .action(refresh_button("settings-setup-refresh", false, move |_, cx| {
-                refresh_state.update(cx, |state, cx| state.load_agent_setup(cx));
-            }));
-        match setup {
-            None if !loaded => {
-                group = group.child(text_skeleton(3, 12.0, window, cx));
+    fn apply_setup(&mut self, action: &str, agent: &str, done: &str, cx: &mut Context<Self>) {
+        let action = action.to_string();
+        let agent = agent.to_string();
+        let done = done.to_string();
+        self.state.update(cx, |state, cx| {
+            state.apply_agent_setup(action, agent, done, cx);
+        });
+    }
+
+    fn on_session_hook(&mut self, agent: &str, on: bool, cx: &mut Context<Self>) {
+        if self.state.read(cx).setup_busy() {
+            if let Some(toggle) = self.session_hooks.get(agent) {
+                toggle.update(cx, |switch, _| switch.set_on(!on));
             }
-            None => group = group.child(muted_line("Setup state is unavailable.", cx)),
-            Some(setup) => {
-                for (index, check) in setup_checks(&setup).into_iter().enumerate() {
-                    let command = check.hint.clone().filter(|hint| is_command(hint));
-                    let mut row = settings_row(check.label).icon(Icon::Bot, TileTone::Identity);
-                    if let Some(hint) = &check.hint {
-                        row = row.description(hint.clone());
-                    }
-                    if let Some(command) = command {
-                        let state = self.state.clone();
-                        row = row.child(
-                            Button::new(
-                                SharedString::from(format!("settings-setup-fix-{index}")),
-                                ButtonKind::Ghost,
-                            )
-                            .size(ButtonSize::Sm)
-                            .icon(Icon::Copy)
-                            .label("Copy fix")
-                            .tooltip(format!("Copy {command}"))
-                            .on_click(move |_, cx| copy(&state, "Command", command.clone(), cx)),
-                        );
-                    }
-                    row = row.child(chip_rounded(
-                        check.state.clone(),
-                        if check.ok {
-                            StatusTone::Ok
-                        } else {
-                            StatusTone::Warn
-                        },
-                        CHIP_RADIUS,
-                        cx,
-                    ));
-                    group = group.child(row);
+            cx.notify();
+            return;
+        }
+        let name = agent_label(agent);
+        let (action, done) = if on {
+            ("hook_on", format!("{name} hook on."))
+        } else {
+            ("hook_off", format!("{name} hook off."))
+        };
+        self.apply_setup(action, agent, &done, cx);
+    }
+
+    fn session_hook_switch(
+        &mut self,
+        agent: &str,
+        on: bool,
+        cx: &mut Context<Self>,
+    ) -> Entity<Switch> {
+        if let Some(switch) = self.session_hooks.get(agent).cloned() {
+            switch.update(cx, |switch, _| {
+                if switch.is_on() != on {
+                    switch.set_on(on);
                 }
-            }
+            });
+            return switch;
         }
-        let _ = theme;
-        group.into_any_element()
+        let view = cx.entity().downgrade();
+        let agent_key = agent.to_string();
+        let switch = cx.new(move |cx| {
+            Switch::new(on, cx).on_change(move |on, _, app| {
+                let view = view.clone();
+                let agent_key = agent_key.clone();
+                app.defer(move |app| {
+                    if let Some(view) = view.upgrade() {
+                        let _ =
+                            view.update(app, |this, cx| this.on_session_hook(&agent_key, on, cx));
+                    }
+                });
+            })
+        });
+        self.session_hooks.insert(agent.to_string(), switch.clone());
+        switch
     }
 
-    pub(super) fn hooks_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let (setup, loaded) = self.setup(cx);
-        let refresh_state = self.state.clone();
-        let group = settings_group("Hooks")
-            .description("Claude Code hooks shipped with the Polterware plugin.")
-            .action(refresh_button(
-                "settings-hooks-refresh",
-                false,
-                move |_, cx| {
-                    refresh_state.update(cx, |state, cx| state.load_agent_setup(cx));
-                },
-            ));
-        let hooks = setup
-            .as_ref()
-            .map(|setup| setup.hooks.clone())
-            .unwrap_or_default();
-        if hooks.is_empty() {
-            let text = if !loaded {
-                "Checking hooks\u{2026}"
-            } else if setup.is_some() {
-                "No hooks available."
-            } else {
-                "Hook state is unavailable."
-            };
-            return group.child(muted_line(text, cx)).into_any_element();
-        }
-        let theme = *Theme::global(cx);
-        let mut rows = div()
-            .flex()
-            .flex_col()
-            .gap(px(polterware_ui::theme::tw(1.0)));
-        for hook in hooks {
-            let switch = self.hook_switch(&hook.name, hook.enabled, cx);
-            let label = div()
-                .flex()
-                .items_center()
-                .gap(px(polterware_ui::theme::tw(3.0)))
-                .child(
-                    IconTile::new(Icon::Webhook)
-                        .size(24.0, 14.0)
-                        .tone(TileTone::Execution),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .child(
-                            div()
-                                .text_size(px(12.5))
-                                .text_color(theme.color_text_primary)
-                                .child(hook.label),
-                        )
-                        .when(!hook.note.is_empty(), |label| {
-                            label.child(
-                                div()
-                                    .text_size(px(11.5))
-                                    .text_color(theme.color_text_muted)
-                                    .child(hook.note),
-                            )
-                        }),
-                );
-            rows = rows.child(polterware_ui::switch::switch_row_content(
-                SharedString::from(format!("settings-hook-{}", hook.name)),
-                label,
-                &switch,
-                window,
-                cx,
-            ));
-        }
-        group.child(rows).into_any_element()
-    }
-
-    /// A hook's switch, made the first time the hook is listed and kept in step with it.
+    /// A plugin hook's switch, made the first time the hook is listed and kept in step with it.
     fn hook_switch(&mut self, name: &str, enabled: bool, cx: &mut Context<Self>) -> Entity<Switch> {
         if let Some(switch) = self.hooks.get(name).cloned() {
             switch.update(cx, |switch, _| {
@@ -474,72 +517,516 @@ impl SettingsView {
         switch
     }
 
-    pub(super) fn skill_page(&self) -> AnyElement {
-        let (copy_state, save_state) = (self.state.clone(), self.state.clone());
-        settings_group("AI skill")
-            .description("Copy or download the Polterware instructions for coding agents.")
-            .child(
-                settings_row("Polterware AI skill")
-                    .description(
-                        "Short Markdown that points any agent at polterware status, brief, search, and format.",
-                    )
-                    .icon(Icon::BookOpen, TileTone::Knowledge)
-                    .child(
-                        Button::new("settings-skill-copy", ButtonKind::Primary)
-                            .size(ButtonSize::Sm)
-                            .icon(Icon::Copy)
-                            .label("Copy")
-                            .on_click(move |_, cx| {
-                                copy(&copy_state, "Skill", SKILL_MARKDOWN.to_string(), cx)
-                            }),
-                    )
-                    .child(
-                        Button::new("settings-skill-download", ButtonKind::Ghost)
-                            .size(ButtonSize::Sm)
-                            .icon(Icon::Download)
-                            .label("Download .md")
-                            .on_click(move |_, cx| save_skill(&save_state, cx)),
-                    ),
-            )
-            .into_any_element()
-    }
-}
-
-/// The Electron download's save panel: cancellation writes nothing.
-fn save_skill(state: &Entity<AppState>, cx: &mut App) {
-    let directory = std::env::var_os("HOME")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_default();
-    let chosen = cx.prompt_for_new_path(&directory, Some(SKILL_FILE));
-    let state = state.clone();
-    cx.spawn(async move |cx| {
-        let path = match chosen.await {
-            Ok(Ok(Some(path))) => path,
-            Ok(Ok(None)) | Err(_) => return,
-            Ok(Err(error)) => {
-                let _ = cx.update(|cx| {
-                    state.update(cx, |state, cx| {
-                        state.toast(format!("Could not save the skill: {error}"), true);
-                        cx.notify();
-                    })
-                });
-                return;
+    pub(super) fn agents_page(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = *Theme::global(cx);
+        let (setup, loaded) = self.setup(cx);
+        let Some(setup) = setup else {
+            if !loaded {
+                return settings_skeleton(5);
             }
+            return note("This core does not report the agent setup yet.", theme);
         };
-        let written = cx
-            .background_spawn(async move { std::fs::write(&path, SKILL_MARKDOWN) })
-            .await;
-        let _ = cx.update(|cx| {
-            state.update(cx, |state, cx| {
-                match written {
-                    Ok(()) => state.push_toast(format!("Saved {SKILL_FILE}."), ToastTone::Success),
-                    Err(error) => state.toast(format!("Could not save the skill: {error}"), true),
-                }
-                cx.notify();
-            });
+        let (mcp_status, mcp_clients, mcp_busy, setup_busy) = {
+            let app = self.state.read(cx);
+            (
+                app.mcp_status().cloned(),
+                app.mcp_clients().map(<[McpClient]>::to_vec).unwrap_or_default(),
+                app.mcp_busy(),
+                app.setup_busy(),
+            )
+        };
+        let enabled = !setup_busy;
+        let view = cx.entity().downgrade();
+        let mut column = div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(px(SETTINGS_SECTION_GAP));
+
+        // 1. Command line
+        let cli = setup.cli.clone().unwrap_or_else(|| CliInstall {
+            path: setup.polterware_path.clone(),
+            state: if setup.polterware_path.is_empty() {
+                "missing".into()
+            } else {
+                "linked".into()
+            },
+            ..Default::default()
         });
-    })
-    .detach();
+        let cli_state = CliState::from_wire(&cli.state);
+        let mut cli_trailing = div()
+            .flex()
+            .items_center()
+            .gap(px(theme.space_2))
+            .child(chip(cli_state.label(), cli_tone(cli_state), cx));
+        if let Some(label) = cli_state.action_label() {
+            cli_trailing = cli_trailing.child(dim_button(
+                "settings-link-cli",
+                label,
+                ButtonKind::Secondary,
+                enabled,
+                gated(enabled, view.clone(), |this, cx| {
+                    this.apply_setup(
+                        "link_cli",
+                        "",
+                        "polterware now runs this app's core.",
+                        cx,
+                    );
+                }),
+                cx,
+            ));
+        }
+        column = column.child(settings_section(
+            Icon::SquareTerminal,
+            TileTone::Execution,
+            "Command line",
+            "Agents read and write project state by running polterware in their shell.",
+            None,
+            settings_row(
+                div().font_family(theme.font_mono).child("polterware"),
+                text_or_none(&cli_description(&cli)),
+                cli_trailing,
+                cx,
+            ),
+            cx,
+        ));
+
+        // 2. Skill
+        let install_all = skills_need_install(&setup.skills).then(|| {
+            dim_button(
+                "settings-install-all",
+                "Install for all",
+                ButtonKind::Secondary,
+                enabled,
+                gated(enabled, view.clone(), |this, cx| {
+                    this.apply_setup(
+                        "install_skill",
+                        "",
+                        "Skill installed in every folder.",
+                        cx,
+                    );
+                }),
+                cx,
+            )
+        });
+        let mut skills = div().flex().flex_col();
+        for skill in &setup.skills {
+            let dir = skill.dir.clone();
+            let skill_state = InstallState::from_wire(&skill.state);
+            let readers = skill_readers(skill, &setup.agents);
+            let names: Vec<String> = readers.iter().map(|agent| (*agent).clone()).collect();
+            let mut trailing = div()
+                .flex()
+                .items_center()
+                .gap(px(theme.space_2))
+                .child(chip(skill_state.label(), install_tone(skill_state), cx));
+            if let Some(action) = skill_state.action_label().filter(|_| !skill.extra) {
+                let key = skill.agents.first().cloned().unwrap_or_else(|| dir.clone());
+                trailing = trailing.child(dim_button(
+                    SharedString::from(format!("settings-skill-{dir}")),
+                    action,
+                    ButtonKind::Secondary,
+                    enabled,
+                    gated(enabled, view.clone(), move |this, cx| {
+                        this.apply_setup("install_skill", &key, "Skill installed.", cx);
+                    }),
+                    cx,
+                ));
+            }
+            if skill_state != InstallState::Missing {
+                let dir = dir.clone();
+                trailing = trailing.child(dim_button(
+                    SharedString::from(format!("settings-skill-remove-{dir}")),
+                    "Remove",
+                    ButtonKind::Ghost,
+                    enabled,
+                    gated(enabled, view.clone(), move |this, cx| {
+                        this.apply_setup("remove_skill", &dir, "Skill removed.", cx);
+                    }),
+                    cx,
+                ));
+            }
+            let mut avatars = div().flex().items_center().gap(px(2.0));
+            for agent in readers.iter().take(6) {
+                avatars = avatars.child(agent_avatar(agent, "", 18.0));
+            }
+            let readers_line = folder_agents_label(&names);
+            let shared_has_it = setup.skills.iter().any(|other| {
+                !other.extra
+                    && InstallState::from_wire(&other.state) != InstallState::Missing
+                    && skill
+                        .agents
+                        .iter()
+                        .any(|agent| other.agents.contains(agent))
+            });
+            let description = if skill.extra && shared_has_it {
+                format!("A second copy: {readers_line} also reads ~/.agents/skills, which has it.")
+            } else if skill.extra {
+                format!(
+                    "{readers_line}'s own folder: a copy in ~/.agents/skills serves it with the others."
+                )
+            } else {
+                format!("Read by {readers_line}.")
+            };
+            skills = skills.child(settings_row(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(theme.space_2))
+                    .child(avatars)
+                    .child(
+                        div()
+                            .font_family(theme.font_mono)
+                            .child(SharedString::from(home_relative(&skill.dir))),
+                    ),
+                Some(SharedString::from(description)),
+                trailing,
+                cx,
+            ));
+        }
+        column = column.child(settings_section(
+            Icon::BookOpen,
+            TileTone::Knowledge,
+            "Skill",
+            "Teaches agents how to read the brief, Rules, and Work cards with polterware. Most of them read ~/.agents/skills, so one copy there serves them all; Claude Code and Antigravity read their own folders.",
+            install_all,
+            skills,
+            cx,
+        ));
+
+        // 3. Claude Code plugin
+        let plugin = setup.plugin.clone().unwrap_or_else(|| ClaudePlugin {
+            dir: setup.marketplace_dir.clone(),
+            state: if setup.claude_path.is_empty() {
+                "no_claude".into()
+            } else if !setup.plugin_installed {
+                "not_installed".into()
+            } else if setup.plugin_version != setup.embedded_version {
+                "outdated".into()
+            } else if !setup.plugin_enabled {
+                "disabled".into()
+            } else {
+                "current".into()
+            },
+            version: setup.plugin_version.clone(),
+            embedded_version: setup.embedded_version.clone(),
+            enabled: setup.plugin_enabled,
+            problem: setup.problem.clone(),
+        });
+        let plugin_state = PluginState::from_wire(&plugin.state);
+        let mut plugin_trailing = div()
+            .flex()
+            .items_center()
+            .gap(px(theme.space_2))
+            .child(chip(plugin_state.label(), plugin_tone(plugin_state), cx));
+        if let Some(label) = plugin_state.action_label() {
+            let (action, done, kind) = if plugin_state == PluginState::Current {
+                (
+                    "remove_plugin",
+                    "Claude Code plugin removed.",
+                    ButtonKind::Ghost,
+                )
+            } else {
+                (
+                    "install_plugin",
+                    "Claude Code plugin installed.",
+                    ButtonKind::Secondary,
+                )
+            };
+            plugin_trailing = plugin_trailing.child(dim_button(
+                "settings-claude-plugin",
+                label,
+                kind,
+                enabled,
+                gated(enabled, view.clone(), move |this, cx| {
+                    this.apply_setup(action, "", done, cx);
+                }),
+                cx,
+            ));
+        }
+        if matches!(plugin_state, PluginState::Outdated | PluginState::Disabled) {
+            plugin_trailing = plugin_trailing.child(dim_button(
+                "settings-claude-plugin-remove",
+                "Remove",
+                ButtonKind::Ghost,
+                enabled,
+                gated(enabled, view.clone(), move |this, cx| {
+                    this.apply_setup("remove_plugin", "", "Claude Code plugin removed.", cx);
+                }),
+                cx,
+            ));
+        }
+        column = column.child(settings_section(
+            Icon::Plug,
+            TileTone::Integration,
+            "Claude Code plugin",
+            "Bundles the polter skill and session hooks for Claude Code, installed from this app's local marketplace.",
+            None,
+            settings_row(
+                div()
+                    .font_family(theme.font_mono)
+                    .child(SharedString::from("polterware")),
+                text_or_none(&plugin_description(&plugin)),
+                plugin_trailing,
+                cx,
+            ),
+            cx,
+        ));
+
+        // 4. MCP server
+        column = column.child(self.mcp_section(
+            mcp_status.as_ref(),
+            &mcp_clients,
+            mcp_busy,
+            theme,
+            cx,
+        ));
+
+        // 5. Session hooks
+        let mut hook_body = div().flex().flex_col();
+        if setup.session_hooks.is_empty() {
+            hook_body = hook_body.child(settings_row(
+                "No agent here has session hooks",
+                None,
+                div(),
+                cx,
+            ));
+        }
+        for hook in &setup.session_hooks {
+            let toggle = self.session_hook_switch(&hook.agent, hook.on, cx);
+            let mut trailing = div().flex().items_center().gap(px(theme.space_2));
+            if hook_points_elsewhere(hook) {
+                let agent = hook.agent.clone();
+                trailing = trailing.child(dim_button(
+                    SharedString::from(format!("settings-point-hook-{agent}")),
+                    "Point to this app",
+                    ButtonKind::Secondary,
+                    enabled,
+                    gated(enabled, view.clone(), move |this, cx| {
+                        this.apply_setup(
+                            "hook_on",
+                            &agent,
+                            "The hook runs this app's core.",
+                            cx,
+                        );
+                    }),
+                    cx,
+                ));
+            }
+            let selector = format!("settings-hook-{}", hook.agent);
+            trailing = trailing.child(
+                div()
+                    .debug_selector(move || selector)
+                    .when(!enabled, |row| row.opacity(0.45))
+                    .child(toggle),
+            );
+            hook_body = hook_body.child(settings_row(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(theme.space_2))
+                    .child(agent_avatar(&hook.agent, "", 20.0))
+                    .child(agent_label(&hook.agent)),
+                Some(SharedString::from(match hook_note(&hook.agent) {
+                    Some(note) => format!("{} · {note}", home_relative(&hook.settings)),
+                    None => home_relative(&hook.settings),
+                })),
+                trailing,
+                cx,
+            ));
+        }
+        for hook in &setup.hooks {
+            let switch = self.hook_switch(&hook.name, hook.enabled, cx);
+            let selector = format!("settings-hook-switch-{}", hook.name);
+            hook_body = hook_body.child(settings_row(
+                hook.label.clone(),
+                text_or_none(&hook.note),
+                div()
+                    .debug_selector(move || selector)
+                    .when(!enabled, |row| row.opacity(0.45))
+                    .child(switch),
+                cx,
+            ));
+        }
+        column = column.child(settings_section(
+            Icon::Webhook,
+            TileTone::Integration,
+            "Session hooks",
+            "At the start of each session the agent reads the project status from polterware. Each agent keeps its hooks in its own file, and the switches below control what the hooks emit.",
+            None,
+            hook_body,
+            cx,
+        ));
+
+        column.into_any_element()
+    }
+
+    fn mcp_section(
+        &self,
+        status: Option<&McpStatus>,
+        clients: &[McpClient],
+        busy: bool,
+        theme: Theme,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let running = status.is_some_and(|status| status.running);
+        let state = self.state.clone();
+        let view = cx.entity().downgrade();
+        let mono = |text: String| {
+            div()
+                .font_family(theme.font_mono)
+                .text_size(px(theme.font_size_xs))
+                .text_color(theme.color_text_secondary)
+                .child(SharedString::from(text))
+        };
+        let status_chip = match status {
+            None => chip("Checking", StatusTone::Muted, cx),
+            Some(_) if running => chip("Running", StatusTone::Ok, cx),
+            Some(_) => chip("Stopped", StatusTone::Muted, cx),
+        };
+        let can_toggle = !busy && (running || status.is_some());
+        let lifecycle = dim_button(
+            if running {
+                "settings-mcp-stop"
+            } else {
+                "settings-mcp-start"
+            },
+            if running { "Stop" } else { "Start" },
+            ButtonKind::Secondary,
+            can_toggle,
+            gated(can_toggle, view.clone(), move |this, cx| {
+                this.state.update(cx, |state, cx| {
+                    if running {
+                        state.stop_mcp(cx);
+                    } else {
+                        state.start_mcp(cx);
+                    }
+                });
+            }),
+            cx,
+        );
+        let mut rows = div()
+            .flex()
+            .flex_col()
+            .child(settings_row(
+                "Local MCP helper",
+                None,
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(theme.space_2))
+                    .child(status_chip)
+                    .child(lifecycle),
+                cx,
+            ))
+            .child(settings_row(
+                "Process",
+                None,
+                mono(
+                    status
+                        .and_then(|status| status.pid)
+                        .map(|pid| format!("PID {pid}"))
+                        .unwrap_or_else(|| "\u{2014}".into()),
+                ),
+                cx,
+            ))
+            .child(settings_row(
+                "Database",
+                None,
+                div().max_w(px(260.0)).overflow_hidden().child(mono(truncate_path(
+                    &home_relative(status.map(|status| status.db_path.as_str()).unwrap_or_default()),
+                    56,
+                ))),
+                cx,
+            ));
+        for client in clients {
+            let id = client.id.clone();
+            let mut trailing = div()
+                .flex()
+                .items_center()
+                .gap(px(theme.space_2))
+                .child(chip(client.label(), client_tone(client), cx));
+            if client.status != "not_installed" {
+                let configured = client.status == "configured";
+                trailing = trailing.child(dim_button(
+                    SharedString::from(format!("settings-mcp-client-{}", client.id)),
+                    if configured { "Remove" } else { "Set up" },
+                    if configured {
+                        ButtonKind::Ghost
+                    } else {
+                        ButtonKind::Secondary
+                    },
+                    !busy,
+                    gated(!busy, view.clone(), move |this, cx| {
+                        let id = id.clone();
+                        this.state
+                            .update(cx, |state, cx| state.set_mcp_client(id, !configured, cx));
+                    }),
+                    cx,
+                ));
+            }
+            rows = rows.child(settings_row(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(theme.space_2))
+                    .child(agent_avatar(&client.id, "", 20.0))
+                    .child(client.name.clone()),
+                text_or_none(&client.error),
+                trailing,
+                cx,
+            ));
+        }
+        let command = status.map(|status| status.command.clone()).unwrap_or_default();
+        let config = status
+            .map(|status| status.cursor_config.clone())
+            .unwrap_or_default();
+        let (command_state, config_state) = (state.clone(), state);
+        let has_command = !command.is_empty();
+        let has_config = !config.is_empty();
+        rows = rows.child(settings_row(
+            "Connect a client",
+            Some("Paste into your agent's MCP settings.".into()),
+            div()
+                .flex()
+                .items_center()
+                .gap(px(theme.space_2))
+                .child(dim_button(
+                    "settings-mcp-copy-command",
+                    "Copy command",
+                    ButtonKind::Ghost,
+                    has_command,
+                    Rc::new(move |_, cx| {
+                        if has_command {
+                            copy(&command_state, "Command", command.clone(), cx);
+                        }
+                    }),
+                    cx,
+                ))
+                .child(dim_button(
+                    "settings-mcp-copy-config",
+                    "Copy Cursor config",
+                    ButtonKind::Ghost,
+                    has_config,
+                    Rc::new(move |_, cx| {
+                        if has_config {
+                            copy(&config_state, "Cursor config", config.clone(), cx);
+                        }
+                    }),
+                    cx,
+                )),
+            cx,
+        ));
+        settings_section(
+            Icon::Plug,
+            TileTone::Integration,
+            "MCP server",
+            "A local helper that lets MCP clients read and write this project through the core.",
+            None,
+            rows,
+            cx,
+        )
+    }
 }
 
 #[cfg(test)]
@@ -547,23 +1034,60 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_doctor_names_the_fix_for_what_is_missing() {
-        let setup = AgentSetup {
-            polterware_path: "/usr/local/bin/polterware".into(),
-            claude_path: "/usr/local/bin/claude".into(),
-            plugin_installed: true,
-            plugin_version: "0.9.0".into(),
-            embedded_version: "1.0.0".into(),
-            ..AgentSetup::default()
+    fn a_skills_folder_names_the_agents_here_that_read_it() {
+        let shared = SkillFolder {
+            dir: "/h/.agents/skills".into(),
+            path: "/h/.agents/skills/polter/SKILL.md".into(),
+            agents: vec!["codex".into(), "cursor".into(), "grok".into()],
+            state: "current".into(),
+            extra: false,
         };
-        let checks = setup_checks(&setup);
-        assert_eq!(checks.len(), 3);
-        assert!(checks[0].ok);
-        assert_eq!(checks[1].state, "0.9.0 behind 1.0.0");
-        assert_eq!(checks[1].hint.as_deref(), Some("polterware setup claude"));
-        assert_eq!(checks[2].hint.as_deref(), Some("polterware setup codex"));
-        assert!(is_command("polterware setup codex"));
-        assert!(!is_command("Hooks skip themselves until it is on PATH."));
+        let extra = SkillFolder {
+            dir: "/h/.cursor/skills".into(),
+            path: "/h/.cursor/skills/polter/SKILL.md".into(),
+            agents: vec!["cursor".into()],
+            state: "outdated".into(),
+            extra: true,
+        };
+        let present = vec!["codex".to_string(), "grok".to_string()];
+        let names = |skill: &SkillFolder| {
+            let readers: Vec<String> = skill_readers(skill, &present)
+                .into_iter()
+                .cloned()
+                .collect();
+            folder_agents_label(&readers)
+        };
+        assert_eq!(names(&shared), "Codex, Grok", "only the agents here");
+        assert_eq!(names(&extra), "Cursor", "every reader when none is here");
+        assert!(
+            !skills_need_install(&[shared, extra]),
+            "a second copy never asks to be installed"
+        );
+    }
+
+    #[test]
+    fn plugin_description_and_actions_follow_the_state() {
+        let outdated = ClaudePlugin {
+            dir: "/tmp/marketplace".into(),
+            state: "outdated".into(),
+            version: "0.9.0".into(),
+            embedded_version: "1.0.0".into(),
+            enabled: true,
+            problem: String::new(),
+        };
+        assert_eq!(
+            plugin_description(&outdated),
+            "/tmp/marketplace · 0.9.0 behind 1.0.0"
+        );
+        assert_eq!(
+            PluginState::from_wire(&outdated.state).action_label(),
+            Some("Update")
+        );
+        assert_eq!(
+            PluginState::from_wire("current").action_label(),
+            Some("Remove")
+        );
+        assert_eq!(PluginState::from_wire("no_claude").action_label(), None);
     }
 
     #[test]

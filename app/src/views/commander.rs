@@ -380,7 +380,7 @@ impl CommanderView {
                 "nav.truth" => state.go_section(Section::Knowledge, cx),
                 "nav.activity" => state.go_section(Section::Activity, cx),
                 "nav.settings" => state.open_settings(SettingsTab::General, cx),
-                "nav.app-settings" => state.open_settings(SettingsTab::AgentsMcp, cx),
+                "nav.app-settings" => state.open_settings(SettingsTab::Agents, cx),
                 "nav.cli-reference" => state.open_settings(SettingsTab::CliReference, cx),
                 "action.open-sync" => state.open_settings(SettingsTab::LocalCore, cx),
                 "action.show-shortcuts" => state.open_settings(SettingsTab::Shortcuts, cx),

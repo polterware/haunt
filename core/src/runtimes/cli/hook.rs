@@ -10,7 +10,6 @@ use crate::providers::agentsetup;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::io::Read;
-const USAGE: &str = "usage: polterware hook [--agent name] | session-start [--label name] | session-end | lint | context | status [--agent name] | stop";
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]

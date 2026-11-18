@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use gpui::{
     AnyElement, App, AppContext as _, ClipboardItem, Context, Entity, IntoElement, SharedString,
-    WeakEntity, Window, div, prelude::*, px,
+    WeakEntity, div, prelude::*, px,
 };
 use polterware_ui::bots::agent_avatar;
 use polterware_ui::button::{ButtonKind, button};
@@ -379,14 +379,14 @@ fn settings_skeleton(rows: usize) -> AnyElement {
 fn click(
     view: WeakEntity<SettingsView>,
     f: impl Fn(&mut SettingsView, &mut Context<SettingsView>) + 'static,
-) -> Rc<dyn Fn(&mut Window, &mut App)> {
+) -> polterware_ui::Handler {
     let f = Rc::new(f);
     Rc::new(move |_, app| {
         let view = view.clone();
         let f = f.clone();
         app.defer(move |app| {
             if let Some(view) = view.upgrade() {
-                let _ = view.update(app, |this, cx| f(this, cx));
+                view.update(app, |this, cx| f(this, cx));
             }
         });
     })
@@ -396,7 +396,7 @@ fn gated(
     enabled: bool,
     view: WeakEntity<SettingsView>,
     f: impl Fn(&mut SettingsView, &mut Context<SettingsView>) + 'static,
-) -> Rc<dyn Fn(&mut Window, &mut App)> {
+) -> polterware_ui::Handler {
     click(view, move |this, cx| {
         if enabled {
             f(this, cx);
@@ -409,7 +409,7 @@ fn dim_button(
     label: &str,
     kind: ButtonKind,
     enabled: bool,
-    on_click: Rc<dyn Fn(&mut Window, &mut App)>,
+    on_click: polterware_ui::Handler,
     cx: &App,
 ) -> AnyElement {
     div()
@@ -485,8 +485,7 @@ impl SettingsView {
                 let agent_key = agent_key.clone();
                 app.defer(move |app| {
                     if let Some(view) = view.upgrade() {
-                        let _ =
-                            view.update(app, |this, cx| this.on_session_hook(&agent_key, on, cx));
+                        view.update(app, |this, cx| this.on_session_hook(&agent_key, on, cx));
                     }
                 });
             })

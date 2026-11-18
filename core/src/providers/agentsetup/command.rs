@@ -32,7 +32,7 @@ impl Failure {
     }
 }
 
-fn env_value(key: &'static str) -> Option<String> {
+pub(crate) fn env_value(key: &'static str) -> Option<String> {
     #[cfg(test)]
     if let Some(value) = overrides::get(key) {
         return Some(value);

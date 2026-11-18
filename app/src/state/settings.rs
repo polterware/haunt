@@ -21,9 +21,9 @@ use polterware_ui::window::app_icon;
 use super::{AppState, CoreState, Load, Route, Section};
 use crate::client::{self, Core, CoreError};
 use crate::contracts::{
-    AgentSetup, ArchiveProjectRequest, GetAgentSetupRequest, GetProjectSettingsRequest, Project,
-    ProjectSettings, ResetLocalStoreRequest, SaveProjectRequest, SaveProjectSettingsRequest,
-    SetAgentsSyncRequest, SetHookSwitchRequest,
+    AgentSetup, ApplyAgentSetupRequest, ArchiveProjectRequest, GetAgentSetupRequest,
+    GetProjectSettingsRequest, Project, ProjectSettings, ResetLocalStoreRequest,
+    SaveProjectRequest, SaveProjectSettingsRequest, SetAgentsSyncRequest, SetHookSwitchRequest,
 };
 use crate::mcp::{self, McpClient, McpStatus};
 use crate::prefs::{self, AppIcon, AppearancePrefs, CorePrefs, Idle, QuitMode};
@@ -44,10 +44,7 @@ pub enum SettingsScope {
 pub enum SettingsTab {
     General,
     ProjectDanger,
-    AgentsMcp,
-    AgentsSetup,
-    AgentsHooks,
-    AgentsSkill,
+    Agents,
     CliReference,
     Shortcuts,
     Appearance,
@@ -56,13 +53,10 @@ pub enum SettingsTab {
 }
 
 impl SettingsTab {
-    pub const ALL: [SettingsTab; 11] = [
+    pub const ALL: [SettingsTab; 8] = [
         SettingsTab::General,
         SettingsTab::ProjectDanger,
-        SettingsTab::AgentsMcp,
-        SettingsTab::AgentsSetup,
-        SettingsTab::AgentsHooks,
-        SettingsTab::AgentsSkill,
+        SettingsTab::Agents,
         SettingsTab::CliReference,
         SettingsTab::Shortcuts,
         SettingsTab::Appearance,
@@ -74,10 +68,7 @@ impl SettingsTab {
         match self {
             SettingsTab::General => "general",
             SettingsTab::ProjectDanger => "project-danger",
-            SettingsTab::AgentsMcp => "agents-mcp",
-            SettingsTab::AgentsSetup => "agents-setup",
-            SettingsTab::AgentsHooks => "agents-hooks",
-            SettingsTab::AgentsSkill => "agents-skill",
+            SettingsTab::Agents => "agents",
             SettingsTab::CliReference => "cli-reference",
             SettingsTab::Shortcuts => "shortcuts",
             SettingsTab::Appearance => "appearance",
@@ -87,17 +78,19 @@ impl SettingsTab {
     }
 
     pub fn from_id(id: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|tab| tab.id() == id)
+        match id {
+            "agents-mcp" | "agents-setup" | "agents-hooks" | "agents-skill" => {
+                Some(SettingsTab::Agents)
+            }
+            _ => Self::ALL.into_iter().find(|tab| tab.id() == id),
+        }
     }
 
     pub fn label(self) -> &'static str {
         match self {
             SettingsTab::General => "General",
             SettingsTab::ProjectDanger | SettingsTab::AppDanger => "Danger zone",
-            SettingsTab::AgentsMcp => "MCP server",
-            SettingsTab::AgentsSetup => "Agent setup",
-            SettingsTab::AgentsHooks => "Hooks",
-            SettingsTab::AgentsSkill => "AI skill",
+            SettingsTab::Agents => "Agents",
             SettingsTab::CliReference => "CLI reference",
             SettingsTab::Shortcuts => "Shortcuts",
             SettingsTab::Appearance => "Appearance",
@@ -108,11 +101,7 @@ impl SettingsTab {
     pub fn group(self) -> &'static str {
         match self {
             SettingsTab::General | SettingsTab::ProjectDanger => "Project",
-            SettingsTab::AgentsMcp
-            | SettingsTab::AgentsSetup
-            | SettingsTab::AgentsHooks
-            | SettingsTab::AgentsSkill
-            | SettingsTab::CliReference => "Agents",
+            SettingsTab::Agents | SettingsTab::CliReference => "Agents",
             _ => "App",
         }
     }
@@ -121,10 +110,7 @@ impl SettingsTab {
         match self {
             SettingsTab::General => Icon::Folder,
             SettingsTab::ProjectDanger => Icon::Archive,
-            SettingsTab::AgentsMcp => Icon::Plug,
-            SettingsTab::AgentsSetup => Icon::Bot,
-            SettingsTab::AgentsHooks => Icon::Webhook,
-            SettingsTab::AgentsSkill => Icon::BookOpen,
+            SettingsTab::Agents => Icon::Settings,
             SettingsTab::CliReference => Icon::Terminal,
             SettingsTab::Shortcuts => Icon::Zap,
             SettingsTab::Appearance => Icon::Sun,
@@ -150,10 +136,12 @@ impl SettingsTab {
             .filter(move |tab| tab.scope() == scope)
     }
 
-    /// The panel's heading: `Group / Label`, except for the App group.
+    /// The panel's heading: `Group / Label`, except for the App group or when the label
+    /// already names the group.
     pub fn heading(self) -> String {
         match self.group() {
             "App" => self.label().to_string(),
+            group if group == self.label() => self.label().to_string(),
             group => format!("{group} / {}", self.label()),
         }
     }
@@ -192,6 +180,7 @@ pub struct SettingsState {
     tab: Option<SettingsTab>,
     project: Load<ProjectSettingsData>,
     setup: Load<AgentSetup>,
+    setup_busy: bool,
     agents_sync_busy: bool,
     mcp_child: Option<Child>,
     mcp_status: Option<McpStatus>,
@@ -218,6 +207,7 @@ impl SettingsState {
             tab: None,
             project: Load::Idle,
             setup: Load::Idle,
+            setup_busy: false,
             agents_sync_busy: false,
             mcp_child: None,
             mcp_status: None,
@@ -283,18 +273,22 @@ impl AppState {
     fn load_settings_tab(&mut self, tab: SettingsTab, cx: &mut Context<Self>) {
         match tab {
             SettingsTab::General => self.load_project_settings(cx),
-            SettingsTab::AgentsSetup | SettingsTab::AgentsHooks => self.load_agent_setup(cx),
-            SettingsTab::AgentsMcp => self.refresh_mcp(cx),
+            SettingsTab::Agents => {
+                self.load_agent_setup(cx);
+                self.refresh_mcp(cx);
+            }
             _ => {}
         }
     }
 
     /// Reads the open tab again, after a change or a reconnect.
     pub(super) fn reload_settings(&mut self, cx: &mut Context<Self>) {
-        if let Some(tab) = self.settings.tab
-            && tab != SettingsTab::AgentsMcp
-        {
-            self.load_settings_tab(tab, cx);
+        if let Some(tab) = self.settings.tab {
+            match tab {
+                SettingsTab::General => self.load_project_settings(cx),
+                SettingsTab::Agents => self.load_agent_setup(cx),
+                _ => {}
+            }
         }
     }
 
@@ -310,6 +304,10 @@ impl AppState {
 
     pub fn agent_setup(&self) -> &Load<AgentSetup> {
         &self.settings.setup
+    }
+
+    pub fn setup_busy(&self) -> bool {
+        self.settings.setup_busy
     }
 
     pub fn agents_sync_busy(&self) -> bool {
@@ -371,6 +369,55 @@ impl AppState {
                         Load::Failed(text)
                     }
                 };
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Applies one setup action (`link_cli`, `install_skill`, `remove_skill`, `install_plugin`,
+    /// `remove_plugin`, `hook_on`, `hook_off`) and refreshes the setup state from the core's reply.
+    pub fn apply_agent_setup(
+        &mut self,
+        action: String,
+        agent: String,
+        done: String,
+        cx: &mut Context<Self>,
+    ) {
+        if self.settings.setup_busy {
+            return;
+        }
+        let Some(core) = self.ready_core() else {
+            self.toast("The local core is not running.", true);
+            return;
+        };
+        let project_id = self.open_project_id().unwrap_or_default();
+        self.settings.setup_busy = true;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_spawn(async move {
+                    core.agent_run()
+                        .apply_agent_setup(&ApplyAgentSetupRequest {
+                            action,
+                            agent,
+                            project_id,
+                        })
+                })
+                .await;
+            let _ = this.update(cx, |state, cx| {
+                state.settings.setup_busy = false;
+                match result {
+                    Ok(response) => {
+                        if let Some(setup) = response.setup {
+                            state.settings.setup = Load::Ready(setup);
+                        }
+                        state.push_toast(done, ToastTone::Success);
+                    }
+                    Err(error) => {
+                        state.toast(message(&error, "Could not change the agent setup."), true);
+                    }
+                }
                 cx.notify();
             });
         })
@@ -938,7 +985,9 @@ mod tests {
             .map(SettingsTab::id)
             .collect();
         assert_eq!(project, ["general", "project-danger"]);
-        assert_eq!(SettingsTab::of(SettingsScope::App).count(), 9);
+        assert_eq!(SettingsTab::of(SettingsScope::App).count(), 6);
+        assert_eq!(SettingsTab::Agents.heading(), "Agents");
+        assert_eq!(SettingsTab::CliReference.heading(), "Agents / CLI reference");
         assert_eq!(SettingsTab::LocalCore.heading(), "Local core");
         for tab in SettingsTab::ALL {
             assert_eq!(SettingsTab::from_id(tab.id()), Some(tab));

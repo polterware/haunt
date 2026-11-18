@@ -5,10 +5,11 @@ use super::{
     output::{CliError, CliResult},
 };
 use crate::local_v1;
-use crate::platform::coreclient::CALL_TIMEOUT;
+use crate::platform::coreclient::{CALL_TIMEOUT, Clients};
+use crate::providers::agentsetup;
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 use std::io::Read;
-const USAGE: &str = "usage: polterware hook session-start [--label name] | session-end | lint | context | status | stop";
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -39,9 +40,11 @@ fn p(e: FlagError) -> CliError {
     CliError::message(e.message())
 }
 pub fn run_hook(db: &str, args: &[String]) -> CliResult {
-    if args.is_empty() {
-        return Err(CliError::message(USAGE));
-    }
+    let (sub, rest) = if args.is_empty() || args[0].starts_with('-') {
+        ("status", args)
+    } else {
+        (args[0].as_str(), &args[1..])
+    };
     let mut body = String::new();
     std::io::stdin().read_to_string(&mut body)?;
     let input: Input = if body.trim().is_empty() {
@@ -50,11 +53,16 @@ pub fn run_hook(db: &str, args: &[String]) -> CliResult {
         serde_json::from_str(&body)
             .map_err(|e| CliError::message(format!("hook input is not JSON: {e}")))?
     };
-    match args[0].as_str() {
+    match sub {
         "session-start" => {
             let mut f = FlagSet::new("hook session-start");
             f.string_flag("label", "claude-code", "AgentRun label for the session");
-            f.parse(&args[1..]).map_err(p)?;
+            f.parse(rest).map_err(p)?;
+            if let Ok(c) = dial(db)
+                && !switch_enabled(&c, "session")
+            {
+                return Ok(());
+            }
             let path = std::env::var("CLAUDE_ENV_FILE").unwrap_or_default();
             if !path.is_empty() && !input.session_id.is_empty() {
                 use std::io::Write;
@@ -76,6 +84,9 @@ pub fn run_hook(db: &str, args: &[String]) -> CliResult {
                 return Ok(());
             }
             let c = dial(db)?;
+            if !switch_enabled(&c, "session") {
+                return Ok(());
+            }
             let _: local_v1::EndSessionResponse = c.unary(
                 "/polterware.local.v1.WorkService/EndSession",
                 &local_v1::EndSessionRequest {
@@ -90,6 +101,9 @@ pub fn run_hook(db: &str, args: &[String]) -> CliResult {
                 return Ok(());
             }
             let c = dial(db)?;
+            if !switch_enabled(&c, "context") {
+                return Ok(());
+            }
             let dir = if input.cwd.is_empty() {
                 std::env::current_dir()?.to_string_lossy().to_string()
             } else {
@@ -113,7 +127,17 @@ pub fn run_hook(db: &str, args: &[String]) -> CliResult {
             Ok(())
         }
         "status" | "stop" => {
+            let mut agent = String::new();
+            if sub == "status" {
+                let mut f = FlagSet::new("hook status");
+                f.string_flag("agent", "", "agent running the hook");
+                f.parse(rest).map_err(p)?;
+                agent = f.string_value("agent").to_string();
+            }
             let c = dial(db)?;
+            if !switch_enabled(&c, sub) {
+                return Ok(());
+            }
             let dir = if input.cwd.is_empty() {
                 std::env::current_dir()?.to_string_lossy().to_string()
             } else {
@@ -129,9 +153,9 @@ pub fn run_hook(db: &str, args: &[String]) -> CliResult {
                     },
                     CALL_TIMEOUT,
                 )?;
-                if args[0] == "status" && !r.text.trim().is_empty() {
-                    emit("SessionStart", &r.text)
-                } else if args[0] == "stop" {
+                if sub == "status" && !r.text.trim().is_empty() {
+                    emit_session_start(&agent, &r.text);
+                } else if sub == "stop" {
                     emit(
                         "Stop",
                         "Write a handoff before ending: polterware handoff --note \"Goal: … Done: … In progress: … Next: … Touched: …\"",
@@ -142,11 +166,49 @@ pub fn run_hook(db: &str, args: &[String]) -> CliResult {
         }
         "lint" => Ok(()),
         _ => Err(CliError::message(format!(
-            "unknown hook {:?}: use session-start, session-end, lint, context, status, or stop",
-            args[0]
+            "unknown hook {sub:?}: use session-start, session-end, lint, context, status, or stop"
         ))),
     }
 }
+
+fn switch_enabled(c: &Clients, name: &str) -> bool {
+    let switch = agentsetup::switch_for(name);
+    let Ok(r) = c.unary::<_, local_v1::ListHookSwitchesResponse>(
+        "/polterware.local.v1.AgentRunService/ListHookSwitches",
+        &local_v1::ListHookSwitchesRequest {},
+        CALL_TIMEOUT,
+    ) else {
+        return true;
+    };
+    r.hooks
+        .iter()
+        .find(|h| h.name == switch)
+        .map(|h| h.enabled)
+        .unwrap_or(true)
+}
+
+fn emit_session_start(agent: &str, text: &str) {
+    match agent {
+        "cursor" => {
+            let mut body = Map::new();
+            body.insert("additional_context".into(), Value::String(text.into()));
+            println!("{}", Value::Object(body));
+        }
+        "copilot" => {
+            let mut body = Map::new();
+            body.insert("additionalContext".into(), Value::String(text.into()));
+            println!("{}", Value::Object(body));
+        }
+        "codex" => {
+            print!("{text}");
+            if !text.ends_with('\n') {
+                println!();
+            }
+        }
+        _ => emit("SessionStart", text),
+    }
+}
+
 fn emit(event: &str, text: &str) {
     println!("{}", encode_hook_output(event, text));
 }

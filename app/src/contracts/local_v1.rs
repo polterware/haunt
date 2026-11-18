@@ -169,6 +169,51 @@ pub struct HookSwitch {
     pub enabled: bool,
 }
 
+/// CliInstall is the `polterware` command on PATH (~/.local/bin/polterware).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CliInstall {
+    pub path: String,
+    pub state: String,
+    pub target: String,
+    pub binary: String,
+}
+
+/// SkillFolder is the polter skill in one skills folder and the agents that read it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SkillFolder {
+    pub dir: String,
+    pub path: String,
+    pub agents: Vec<String>,
+    pub state: String,
+    pub extra: bool,
+}
+
+/// ClaudePlugin is the Polterware plugin in Claude Code and its local marketplace.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ClaudePlugin {
+    pub dir: String,
+    pub state: String,
+    pub version: String,
+    #[serde(rename = "embeddedVersion")]
+    pub embedded_version: String,
+    pub enabled: bool,
+    pub problem: String,
+}
+
+/// SessionHook is one agent's SessionStart hook in its own settings file.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SessionHook {
+    pub agent: String,
+    pub on: bool,
+    pub settings: String,
+    pub command: String,
+    pub current: bool,
+}
+
 /// AgentSetup is the setup doctor's view: the hook switches, the Claude Code
 /// plugin against this binary, and the Codex / other agents path.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -196,6 +241,14 @@ pub struct AgentSetup {
     pub skill_ready: bool,
     #[serde(rename = "agentsLineReady")]
     pub agents_line_ready: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cli: Option<CliInstall>,
+    pub skills: Vec<SkillFolder>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub plugin: Option<ClaudePlugin>,
+    #[serde(rename = "sessionHooks")]
+    pub session_hooks: Vec<SessionHook>,
+    pub agents: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -208,6 +261,22 @@ pub struct GetAgentSetupRequest {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct GetAgentSetupResponse {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub setup: Option<AgentSetup>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ApplyAgentSetupRequest {
+    pub action: String,
+    pub agent: String,
+    #[serde(rename = "projectId")]
+    pub project_id: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ApplyAgentSetupResponse {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub setup: Option<AgentSetup>,
 }

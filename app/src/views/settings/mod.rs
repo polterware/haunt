@@ -65,6 +65,7 @@ pub struct SettingsView {
     ask_focus_due: bool,
     // Agents.
     hooks: BTreeMap<String, Entity<Switch>>,
+    session_hooks: BTreeMap<String, Entity<Switch>>,
     // App.
     transparency: Entity<Switch>,
     auto_start: Entity<Switch>,
@@ -136,6 +137,7 @@ impl SettingsView {
             ask_focus: cx.focus_handle(),
             ask_focus_due: false,
             hooks: BTreeMap::new(),
+            session_hooks: BTreeMap::new(),
             transparency,
             auto_start,
             idle_picker: Picker::new(cx),
@@ -230,18 +232,33 @@ impl SettingsView {
             entry(SettingsTab::ProjectDanger, "Danger zone", "Archive project")
                 .description("Hide this project from the switcher. Local data stays in SQLite.")
                 .keywords("project archive"),
-            entry(SettingsTab::AgentsMcp, "MCP server", "MCP helper")
+            entry(SettingsTab::Agents, "Command line", "Command line")
+                .description(
+                    "Agents read and write project state by running polterware in their shell.",
+                )
+                .keywords("cli polterware path link install shell"),
+            entry(SettingsTab::Agents, "Skill", "Skill")
+                .description(
+                    "Teaches agents how to read the brief, Rules, and Work cards with polterware.",
+                )
+                .keywords("skills polter install remove agents claude codex antigravity gemini cursor markdown download copy"),
+            entry(
+                SettingsTab::Agents,
+                "Claude Code plugin",
+                "Claude Code plugin",
+            )
+            .description(
+                "Bundles the polter skill and session hooks for Claude Code, installed from this app's local marketplace.",
+            )
+            .keywords("claude plugin marketplace install update remove setup doctor"),
+            entry(SettingsTab::Agents, "MCP server", "MCP server")
                 .description("Start or stop the local MCP server agents connect to.")
-                .keywords("agents server cursor claude"),
-            entry(SettingsTab::AgentsSetup, "Agent setup", "Agent setup")
-                .description("Check Claude Code and Codex setup and copy repair commands.")
-                .keywords("claude codex plugin install doctor path"),
-            entry(SettingsTab::AgentsHooks, "Hooks", "Agent hooks")
-                .description("Switch the Polterware plugin hooks on or off.")
-                .keywords("claude codex plugin setup"),
-            entry(SettingsTab::AgentsSkill, "AI skill", "AI skill")
-                .description("Copy or download the Polterware instructions for coding agents.")
-                .keywords("markdown download copy instructions"),
+                .keywords("agents mcp helper server cursor claude codex"),
+            entry(SettingsTab::Agents, "Session hooks", "Session hooks")
+                .description(
+                    "The session hook for each agent and the Polterware plugin hook switches.",
+                )
+                .keywords("hooks session start codex claude cursor grok copilot gemini qwen status stop lint context"),
             entry(SettingsTab::CliReference, "CLI reference", "CLI reference")
                 .description("Every polterware command, its options, and the interactive keys.")
                 .keywords("command line terminal flags markdown"),
@@ -282,10 +299,7 @@ impl SettingsView {
         match self.shown {
             SettingsTab::General => self.general_page(window, cx),
             SettingsTab::ProjectDanger => self.project_danger_page(cx),
-            SettingsTab::AgentsMcp => self.mcp_page(cx),
-            SettingsTab::AgentsSetup => self.setup_page(window, cx),
-            SettingsTab::AgentsHooks => self.hooks_page(window, cx),
-            SettingsTab::AgentsSkill => self.skill_page(),
+            SettingsTab::Agents => self.agents_page(cx),
             SettingsTab::CliReference => self.cli_reference_page(window, cx),
             SettingsTab::Shortcuts => self.shortcuts_page(cx),
             SettingsTab::Appearance => self.appearance_page(window, cx),
@@ -471,5 +485,29 @@ mod tests {
 
         let project_entries = SettingsView::search_entries(SettingsScope::Project);
         assert!(search_settings(&project_entries, "app icon").is_empty());
+    }
+
+    #[test]
+    fn agents_sections_appear_in_app_settings_search() {
+        let app_entries = SettingsView::search_entries(SettingsScope::App);
+        for (query, section) in [
+            ("command line", "Command line"),
+            ("skill", "Skill"),
+            ("claude code plugin", "Claude Code plugin"),
+            ("mcp server", "MCP server"),
+            ("session hooks", "Session hooks"),
+        ] {
+            let hits = search_settings(&app_entries, query);
+            assert!(
+                hits.iter().any(|entry| {
+                    entry.item == SettingsTab::Agents.id()
+                        && entry
+                            .section
+                            .as_ref()
+                            .is_some_and(|s| s.as_ref() == section)
+                }),
+                "missing search entry for {query} -> {section}"
+            );
+        }
     }
 }

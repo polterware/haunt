@@ -249,7 +249,7 @@ pub fn start_tour(
             shot(cx, &dir, "09-commander").await;
             update(cx, &state, |state, cx| {
                 state.set_commander(false);
-                state.open_settings(SettingsTab::AgentsMcp, cx);
+                state.open_settings(SettingsTab::Agents, cx);
             });
             shot(cx, &dir, "10-app-settings").await;
             let in_project = cx

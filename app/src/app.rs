@@ -657,7 +657,7 @@ impl Render for AppView {
             .on_action(cx.listener(|_, _: &Zoom, window, _| window.zoom_window()))
             .on_action(cx.listener(|this, _: &OpenAppSettings, _, cx| {
                 this.state.update(cx, |state, cx| {
-                    state.open_settings(SettingsTab::AgentsMcp, cx);
+                    state.open_settings(SettingsTab::Agents, cx);
                     cx.notify();
                 });
             }))

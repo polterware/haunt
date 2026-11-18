@@ -101,6 +101,42 @@ message HookSwitch {
   bool enabled = 4;
 }
 
+// CliInstall is the `polterware` command on PATH (~/.local/bin/polterware).
+message CliInstall {
+  string path = 1;
+  string state = 2;
+  string target = 3;
+  string binary = 4;
+}
+
+// SkillFolder is the polter skill in one skills folder and the agents that read it.
+message SkillFolder {
+  string dir = 1;
+  string path = 2;
+  repeated string agents = 3;
+  string state = 4;
+  bool extra = 5;
+}
+
+// ClaudePlugin is the Polterware plugin in Claude Code and its local marketplace.
+message ClaudePlugin {
+  string dir = 1;
+  string state = 2;
+  string version = 3;
+  string embedded_version = 4;
+  bool enabled = 5;
+  string problem = 6;
+}
+
+// SessionHook is one agent's SessionStart hook in its own settings file.
+message SessionHook {
+  string agent = 1;
+  bool on = 2;
+  string settings = 3;
+  string command = 4;
+  bool current = 5;
+}
+
 // AgentSetup is the setup doctor's view: the hook switches, the Claude Code
 // plugin against this binary, and the Codex / other agents path.
 message AgentSetup {
@@ -116,9 +152,20 @@ message AgentSetup {
   string skill_path = 10;
   bool skill_ready = 11;
   bool agents_line_ready = 12;
+  CliInstall cli = 13;
+  repeated SkillFolder skills = 14;
+  ClaudePlugin plugin = 15;
+  repeated SessionHook session_hooks = 16;
+  repeated string agents = 17;
 }
 message GetAgentSetupRequest { string project_id = 1; }
 message GetAgentSetupResponse { AgentSetup setup = 1; }
+message ApplyAgentSetupRequest {
+  string action = 1;
+  string agent = 2;
+  string project_id = 3;
+}
+message ApplyAgentSetupResponse { AgentSetup setup = 1; }
 // ListHookSwitches is the cheap read hooks use; GetAgentSetup also runs the doctor.
 message ListHookSwitchesRequest {}
 message ListHookSwitchesResponse { repeated HookSwitch hooks = 1; }
@@ -130,6 +177,7 @@ message SetHookSwitchResponse { repeated HookSwitch hooks = 1; }
 
 service AgentRunService {
   rpc GetAgentSetup(GetAgentSetupRequest) returns (GetAgentSetupResponse);
+  rpc ApplyAgentSetup(ApplyAgentSetupRequest) returns (ApplyAgentSetupResponse);
   rpc ListHookSwitches(ListHookSwitchesRequest) returns (ListHookSwitchesResponse);
   rpc SetHookSwitch(SetHookSwitchRequest) returns (SetHookSwitchResponse);
   rpc ListMcpSessions(ListMcpSessionsRequest) returns (ListMcpSessionsResponse);

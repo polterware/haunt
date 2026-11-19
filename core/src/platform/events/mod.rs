@@ -86,6 +86,7 @@ struct State {
     seq: i64,
     history: Vec<Change>,
     subs: BTreeMap<u64, Arc<SubscriberState>>,
+    stopped: bool,
     next_sub: u64,
     next_timer: u64,
     kinds: BTreeSet<String>,
@@ -103,6 +104,7 @@ impl Bus {
                     seq: 0,
                     history: Vec::new(),
                     subs: BTreeMap::new(),
+                    stopped: false,
                     next_sub: 0,
                     next_timer: 0,
                     kinds: BTreeSet::new(),
@@ -186,7 +188,10 @@ impl Bus {
         let id = state.next_sub;
         state.next_sub += 1;
         let subscriber = Arc::new(SubscriberState {
-            queue: Mutex::new(VecDeque::new()),
+            queue: Mutex::new(SubscriberQueue {
+                changes: VecDeque::new(),
+                stopped: state.stopped,
+            }),
             ready: Condvar::new(),
         });
         state.subs.insert(id, Arc::clone(&subscriber));
@@ -198,6 +203,17 @@ impl Bus {
             backlog,
             resync,
             cancelled: false,
+        }
+    }
+
+    /// Wakes all subscribers and makes future subscriptions stop immediately.
+    pub fn stop(&self) {
+        let mut state = guard(&self.inner.state);
+        state.stopped = true;
+        for subscriber in state.subs.values() {
+            let mut queue = guard(&subscriber.queue);
+            queue.stopped = true;
+            subscriber.ready.notify_all();
         }
     }
 
@@ -249,17 +265,22 @@ fn flush_locked(state: &mut State) {
 }
 
 struct SubscriberState {
-    queue: Mutex<VecDeque<Change>>,
+    queue: Mutex<SubscriberQueue>,
     ready: Condvar,
+}
+
+struct SubscriberQueue {
+    changes: VecDeque<Change>,
+    stopped: bool,
 }
 
 impl SubscriberState {
     fn send(&self, change: Change) {
         let mut queue = guard(&self.queue);
-        if queue.len() >= SUBSCRIBER_BUF {
+        if queue.changes.len() >= SUBSCRIBER_BUF {
             // A subscriber that cannot keep up is told to reload everything.
-            queue.clear();
-            queue.push_back(Change {
+            queue.changes.clear();
+            queue.changes.push_back(Change {
                 seq: change.seq,
                 project_ids: Vec::new(),
                 kinds: Vec::new(),
@@ -268,21 +289,24 @@ impl SubscriberState {
                 at: change.at,
             });
         } else {
-            queue.push_back(change);
+            queue.changes.push_back(change);
         }
         drop(queue);
         self.ready.notify_all();
     }
 
     fn try_recv(&self) -> Option<Change> {
-        guard(&self.queue).pop_front()
+        guard(&self.queue).changes.pop_front()
     }
 
     fn recv_until(&self, deadline: Option<Instant>) -> Option<Change> {
         let mut queue = guard(&self.queue);
         loop {
-            if let Some(change) = queue.pop_front() {
+            if let Some(change) = queue.changes.pop_front() {
                 return Some(change);
+            }
+            if queue.stopped {
+                return None;
             }
             queue = match deadline {
                 Some(deadline) => {

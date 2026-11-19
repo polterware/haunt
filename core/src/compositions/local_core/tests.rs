@@ -282,7 +282,7 @@ fn a_stream_answers_the_sequence_it_starts_at() {
     // what ends it, with a clean end-of-stream message.
     harness.core.stop();
     let mut last = None;
-    while let Some(frame) = stream.next_frame(Duration::from_secs(5)) {
+    while let Some(frame) = stream.next_frame(Duration::from_secs(1)) {
         last = Some(frame);
     }
     let (flags, payload) = last.expect("an end-of-stream message");
@@ -409,7 +409,7 @@ fn a_watch_stream_pushes_a_change_before_it_ends() {
 
     let change = loop {
         let (flags, payload) = stream
-            .next_frame(Duration::from_secs(5))
+            .next_frame(Duration::from_secs(1))
             .expect("a change arrives while the stream is open");
         assert_eq!(flags, 0, "the stream must not end before the change");
         let value: serde_json::Value = serde_json::from_slice(&payload).expect("JSON");
@@ -454,7 +454,7 @@ fn a_client_that_leaves_cancels_the_stream_handler() {
 
     // The response is gone, so the handler sees its stream closed and returns.
     let started = Instant::now();
-    while harness.core.bus.subscribers() > 0 && started.elapsed() < Duration::from_secs(3) {
+    while harness.core.bus.subscribers() > 0 && started.elapsed() < Duration::from_secs(7) {
         std::thread::sleep(Duration::from_millis(10));
     }
     assert_eq!(

@@ -130,6 +130,7 @@ impl Core {
     /// twice does nothing.
     pub fn stop(&self) {
         self.life.stop();
+        self.bus.stop();
     }
 
     /// Counts a stream as open while it runs.

@@ -250,14 +250,8 @@ pub fn watch_changes(
     result
 }
 
-/// How often an open watch looks at the core and the client while it waits for
-/// the next change.
-///
-/// Go's `select` wakes on the context, the stop channel, and the event channel
-/// at once. The bus wakes its subscribers on a change only, so a stopping core
-/// and a client that left are noticed between waits; `recv_timeout` then waits
-/// on the bus without polling it.
-const WATCH_POLL: Duration = Duration::from_millis(20);
+/// Check for a departed client periodically when no changes are sent.
+const WATCH_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// The loop `lifecycle.go` keeps open: the sequence the stream starts at, the
 /// backlog after it, and then its changes.
@@ -285,7 +279,7 @@ fn stream_changes(
             if out.is_closed() || *stopped.borrow() {
                 return Ok(());
             }
-            if let Some(change) = subscription.recv_timeout(WATCH_POLL) {
+            if let Some(change) = subscription.recv_timeout(WATCH_TIMEOUT) {
                 send_change(out, change_proto(&change))?;
             }
         }

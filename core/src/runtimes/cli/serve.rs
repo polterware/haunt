@@ -6,6 +6,7 @@
 //! sync, and exits on a signal, on
 //! `MaintenanceService.Shutdown`, or after `--idle` without clients.
 
+use std::os::unix::fs::MetadataExt;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -35,10 +36,19 @@ const AGENTS_SYNC_DELAY: Duration = Duration::from_secs(2);
 
 /// How often the daemon looks at the idle clock, as Go's ticker does.
 const IDLE_TICK: Duration = Duration::from_secs(30);
+const DB_CHECK_INTERVAL: Duration = Duration::from_secs(30);
 
 /// Runs the core: the only process that opens the store. The Desktop, CLI and
 /// MCP bridge attach to it through `core.json`.
 pub fn run_serve(db_path: &str, args: &[String]) -> CliResult {
+    run_serve_with_db_check_interval(db_path, args, DB_CHECK_INTERVAL)
+}
+
+fn run_serve_with_db_check_interval(
+    db_path: &str,
+    args: &[String],
+    db_check_interval: Duration,
+) -> CliResult {
     let mut flags = FlagSet::new("serve");
     flags.string_flag("listen", "127.0.0.1:0", "loopback listen address");
     flags.string_flag(
@@ -75,6 +85,9 @@ pub fn run_serve(db_path: &str, args: &[String]) -> CliResult {
     };
 
     let store = Store::new(db_path).map_err(|err| CliError::message(format!("db open: {err}")))?;
+    let metadata =
+        std::fs::metadata(db_path).map_err(|err| CliError::message(format!("db stat: {err}")))?;
+    let db_identity = (metadata.dev(), metadata.ino());
 
     let token = if session_token.is_empty() {
         local_core::mint_token()
@@ -128,12 +141,30 @@ pub fn run_serve(db_path: &str, args: &[String]) -> CliResult {
             IDLE_TICK,
         );
         ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let mut db_ticker = tokio::time::interval_at(
+            tokio::time::Instant::now() + db_check_interval,
+            db_check_interval,
+        );
+        db_ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             tokio::select! {
                 _ = done.changed() => break,
                 _ = sigint.recv() => break,
                 _ = sigterm.recv() => break,
                 _ = sighup.recv() => break,
+                _ = db_ticker.tick() => {
+                    match std::fs::metadata(db_path) {
+                        Ok(metadata) if (metadata.dev(), metadata.ino()) != db_identity => {
+                            eprintln!("polterware core database was replaced; exiting: {db_path}");
+                            break;
+                        }
+                        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                            eprintln!("polterware core database was removed; exiting: {db_path}");
+                            break;
+                        }
+                        _ => {}
+                    }
+                }
                 _ = ticker.tick(), if idle.is_some() => {
                     if let Some(after) = idle
                         && core.idle(after)
@@ -191,6 +222,47 @@ mod tests {
         assert_eq!(parent_dir("/tmp/data/local.db"), "/tmp/data");
         assert_eq!(parent_dir("local.db"), ".");
         assert_eq!(parent_dir("/local.db"), "/");
+    }
+
+    #[test]
+    fn serve_lifecycle_exits_when_database_is_removed_or_replaced() {
+        for replace in [false, true] {
+            let dir = tempfile::tempdir().expect("temp dir");
+            let db = dir.path().join("local.db");
+            let db_path = db.to_string_lossy().into_owned();
+            let serve_db = db_path.clone();
+            let (tx, rx) = std::sync::mpsc::channel();
+            let handle = std::thread::spawn(move || {
+                let result = run_serve_with_db_check_interval(
+                    &serve_db,
+                    &["--idle".into(), "0".into()],
+                    Duration::from_millis(100),
+                );
+                tx.send(result).expect("send result");
+            });
+            let deadline = Instant::now() + Duration::from_secs(20);
+            while runstate::read_core(&db_path).is_none() {
+                if let Ok(result) = rx.try_recv() {
+                    panic!("core exited before publishing core.json: {result:?}");
+                }
+                assert!(Instant::now() < deadline, "core.json was not written");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            if replace {
+                let replacement = dir.path().join("replacement.db");
+                std::fs::write(&replacement, b"replacement").expect("write replacement");
+                std::fs::rename(replacement, &db).expect("replace database");
+            } else {
+                std::fs::remove_file(&db).expect("remove database");
+            }
+            assert!(
+                rx.recv_timeout(Duration::from_secs(5))
+                    .expect("core exited")
+                    .is_ok()
+            );
+            handle.join().expect("serve thread");
+            assert!(runstate::read_core(&db_path).is_none());
+        }
     }
 
     /// Starts the daemon against a temporary database and answers the

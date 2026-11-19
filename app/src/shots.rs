@@ -4,7 +4,7 @@
 //! quits. Its stops and names are the Electron tour's (`apps/polterware-desktop/src/renderer/
 //! instrument-tour.ts`), so `tooling/parity` pairs each capture with the same screen there:
 //! the Projects screen and its New project, the seed's main project (Atlas, else the first) on
-//! its Inbox, with the open item's Decide and Later panels, Switch project, Help and a topic,
+//! its Inbox, with the open item's Decide and Later panels, Switch project,
 //! and every other section (Activity with a change open, then a Dispatch entry; Knowledge's
 //! first rule in the Composer, the Docs tab's Add doc Composer and its archive, and the first
 //! doc), Project settings, Commander, and App settings. Then, back in the project, the first
@@ -149,14 +149,6 @@ pub fn start_tour(
                 on_view(cx, &view, |view, window, cx| {
                     view.toggle_switcher(window, cx)
                 });
-                settle(cx, 600).await;
-                on_view(cx, &view, |view, window, cx| view.toggle_help(window, cx));
-                shot(cx, &dir, "02-help").await;
-                // The first topic: its row closes the list and opens the dialog.
-                on_view(cx, &view, |view, window, cx| view.toggle_help(window, cx));
-                update(cx, &state, |state, _| state.set_help_topic(Some(0)));
-                shot(cx, &dir, "02-help-topic").await;
-                update(cx, &state, |state, _| state.set_help_topic(None));
                 settle(cx, 600).await;
                 for (name, section) in SECTIONS {
                     update(cx, &state, move |state, cx| state.go_section(section, cx));

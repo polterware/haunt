@@ -30,7 +30,7 @@ The Desktop supports multiple local projects. It has no hosted or shared workspa
 
 A project is a name, with no folder. Repositories belong to components, optionally (the `repositories` table: name, GitHub identity `github.com/owner/repo` from the clone's remote, and this machine's clone as `local_path`). A node's Checkout picks one or chooses a folder (Polter `dir: <clone>`, which creates or reuses the repository), several components may share one, and the last component to unlink a repository removes it; with exactly one repository a node with no `repo` uses it. `polterware init` links the folder it runs in as the first component (`--no-dir` starts empty), `polterware repo list` reads them, and the CLI finds the project of the current directory by its repository clones.
 
-The coding agent tooling (MCP, setup, hooks, the skill, the CLI reference) and the local core live in App settings. Polterware has no environments, deploys, or platform connections.
+The coding agent tooling (MCP, setup, hooks, the skill) and the local core live in App settings. Polterware has no environments, deploys, or platform connections.
 
 ## Polterware Dispatch
 
@@ -75,7 +75,7 @@ Polterware Dispatch, which delegates a task to a coding-agent CLI by difficulty 
 - Creating: every new card, Rule, and doc opens in the shared `Composer` (title first, description, property pills, an optional Why; Cmd+Enter creates, Create more keeps it open). C opens it for the open surface, and a column's or group's "+" opens it with that stage or milestone set; a milestone board has no toolbar +. New and renamed canvases use it too, and so do new domains and components (the project takes a domain, a domain a component, with a Domain pill), promoting a canvas item to a card or a Rule. Reasons: a person may leave the rationale empty (the core checks it per actor with `agentrun.ValidateChangeAs`; Activity shows "No reason given"), while agents must give one. The Desktop never asks a person why: moving a card back a stage and moving a Rule to under review happen at once, and archiving cards or docs and replacing a Rule are confirmed with no reason asked.
 - Settings is one dialog with a grouped rail, opened in one of two scopes:
   - Project settings (sidebar footer): Project (General — with the AGENTS.md sync switch, Danger zone — archive project).
-  - App settings (title bar, next to Commander): Agents (MCP server and its clients, Agent setup, Hooks, AI skill, CLI reference) and App (Shortcuts, Appearance, Local core, Danger zone — reset local store)
+  - App settings (title bar, next to Commander): Agents (MCP server and its clients, Agent setup, Hooks, AI skill) and App (Shortcuts, Appearance, Local core, Danger zone — reset local store)
 
 Removal is soft: docs and canvases are archived (`archived_at`; hidden from lists, search, context, and agent reads, restorable from each surface's Archived view), and Work cards and Structure nodes keep `status = removed`. The core permanently deletes only an archived item and never a Rule; a Rule moves through its lifecycle instead.
 

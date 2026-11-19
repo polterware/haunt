@@ -13,7 +13,7 @@ A local SQLite-backed Desktop over a single Rust binary, `polterware`. The Deskt
 - **Knowledge** — Rules and Docs
 - **Activity** — the Unified Change History of every justified change, by person or agent
 - **Project settings** — General, Danger zone
-- **App settings** — Agents (MCP server and clients, Agent setup, Hooks, AI skill, CLI reference) and App
+- **App settings** — Agents (MCP server and clients, Agent setup, Hooks, AI skill) and App
 
 Agents talk to Polterware in the Polter format (markdown that writes Work cards, Structure nodes, and Rules) through the CLI or MCP (`polter.apply`, `polter.query`, `polter.format`, plus `doc.upsert`). Every write carries a summary and rationale and lands in one change history.
 

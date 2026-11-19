@@ -268,8 +268,6 @@ pub struct AppState {
     /// The sidebar groups collapsed by their label.
     collapsed_groups: HashSet<&'static str>,
     commander_open: bool,
-    /// The Help topic whose dialog is open (an index into `HELP_TOPICS`).
-    help_topic: Option<usize>,
     /// New project's Composer is open.
     new_project: bool,
     /// What the shared Composer is asked to open for next.
@@ -328,7 +326,6 @@ impl AppState {
             activity_presses: 0,
             collapsed_groups: HashSet::new(),
             commander_open: false,
-            help_topic: None,
             new_project: false,
             compose_request: None,
             toasts: Vec::new(),
@@ -1745,14 +1742,6 @@ impl AppState {
 
     pub fn set_commander(&mut self, open: bool) {
         self.commander_open = open;
-    }
-
-    pub fn help_topic(&self) -> Option<usize> {
-        self.help_topic
-    }
-
-    pub fn set_help_topic(&mut self, topic: Option<usize>) {
-        self.help_topic = topic;
     }
 
     pub fn new_project_open(&self) -> bool {

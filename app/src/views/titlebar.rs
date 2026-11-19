@@ -4,7 +4,7 @@
 //! steps: the project, whose crumb opens Switch project (`ProjectSwitcherPopover`: a search,
 //! each project on its folder tile with a check on the open one, and New project), and where
 //! you are in it; drag space;
-//! and Help's "?", Commander and App settings at the end. The empty bar drags the window.
+//! and Commander and App settings at the end. The empty bar drags the window.
 
 use std::rc::Rc;
 use std::time::Duration;
@@ -38,19 +38,12 @@ pub struct TitlebarParts {
     pub switcher_anchor: AnchorSlot,
 }
 
-/// Help's popover and where its "?" was laid out.
-pub struct HelpParts {
-    pub popover: Entity<ListPopover>,
-    pub anchor: AnchorSlot,
-}
-
 /// `SELECTION_ACK_MS`: how long a picked project stays checked before the panel closes.
 const SELECTION_HOLD: Duration = Duration::from_millis(300);
 
 pub fn titlebar(
     state: &Entity<AppState>,
     parts: &TitlebarParts,
-    help: &HelpParts,
     window: &mut Window,
     cx: &mut App,
 ) -> impl IntoElement + use<> {
@@ -264,19 +257,6 @@ pub fn titlebar(
         )
         .child(div().flex_1().h_full().window_drag_region());
 
-    let help_popover = help.popover.clone();
-    let help_state = state.clone();
-    let help_button = div()
-        .relative()
-        .flex_none()
-        .child(
-            Button::new("titlebar-help", ButtonKind::Ghost)
-                .size(ButtonSize::Icon)
-                .icon(Icon::HelpCircle)
-                .tooltip("Help and about")
-                .on_click(move |window, cx| open_help(&help_popover, &help_state, window, cx)),
-        )
-        .child(help.anchor.probe());
     let commander_state = state.clone();
     let commander = Button::new("titlebar-commander", ButtonKind::Ghost)
         .size(ButtonSize::Icon)
@@ -321,7 +301,6 @@ pub fn titlebar(
                 .flex()
                 .items_center()
                 .gap(px(tw(1.0)))
-                .child(help_button)
                 .child(commander)
                 .child(settings),
         )
@@ -412,41 +391,18 @@ fn project_crumb(
         .when(lit, |crumb| crumb.bg(theme.color_surface_hover))
         .cursor_pointer()
         .child(div().min_w(px(0.0)).overflow_hidden().child(name))
-        .child(
-            div()
-                .ml(px(4.0))
-                .flex_none()
-                .child(icon_rotated(
-                    Icon::ChevronDown,
-                    11.0,
-                    ink,
-                    if open { std::f32::consts::PI } else { 0.0 },
-                )),
-        )
+        .child(div().ml(px(4.0)).flex_none().child(icon_rotated(
+            Icon::ChevronDown,
+            11.0,
+            ink,
+            if open { std::f32::consts::PI } else { 0.0 },
+        )))
         .child(parts.switcher_anchor.probe())
         .on_click({
             let search = parts.switcher_search.clone();
             move |_, window, cx| open_switcher(&switcher, &search, &switch_state, window, cx)
         });
     track(crumb, &pointer, true).into_any_element()
-}
-
-/// Opens or closes Help's topics.
-pub fn open_help(
-    popover: &Entity<ListPopover>,
-    state: &Entity<AppState>,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    let rows = crate::views::help::help_rows(state);
-    popover.update(cx, |popover, cx| {
-        let open = !popover.is_open();
-        popover.set_width(260.0);
-        popover.set_rows(rows);
-        popover.set_open(open);
-        cx.notify();
-    });
-    window.refresh();
 }
 
 /// Opens or closes Switch project, its search cleared.

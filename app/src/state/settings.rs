@@ -45,7 +45,6 @@ pub enum SettingsTab {
     General,
     ProjectDanger,
     Agents,
-    CliReference,
     Shortcuts,
     Appearance,
     LocalCore,
@@ -53,11 +52,10 @@ pub enum SettingsTab {
 }
 
 impl SettingsTab {
-    pub const ALL: [SettingsTab; 8] = [
+    pub const ALL: [SettingsTab; 7] = [
         SettingsTab::General,
         SettingsTab::ProjectDanger,
         SettingsTab::Agents,
-        SettingsTab::CliReference,
         SettingsTab::Shortcuts,
         SettingsTab::Appearance,
         SettingsTab::LocalCore,
@@ -69,7 +67,6 @@ impl SettingsTab {
             SettingsTab::General => "general",
             SettingsTab::ProjectDanger => "project-danger",
             SettingsTab::Agents => "agents",
-            SettingsTab::CliReference => "cli-reference",
             SettingsTab::Shortcuts => "shortcuts",
             SettingsTab::Appearance => "appearance",
             SettingsTab::LocalCore => "local-core",
@@ -91,7 +88,6 @@ impl SettingsTab {
             SettingsTab::General => "General",
             SettingsTab::ProjectDanger | SettingsTab::AppDanger => "Danger zone",
             SettingsTab::Agents => "Agents",
-            SettingsTab::CliReference => "CLI reference",
             SettingsTab::Shortcuts => "Shortcuts",
             SettingsTab::Appearance => "Appearance",
             SettingsTab::LocalCore => "Local core",
@@ -101,7 +97,7 @@ impl SettingsTab {
     pub fn group(self) -> &'static str {
         match self {
             SettingsTab::General | SettingsTab::ProjectDanger => "Project",
-            SettingsTab::Agents | SettingsTab::CliReference => "Agents",
+            SettingsTab::Agents => "Agents",
             _ => "App",
         }
     }
@@ -111,7 +107,6 @@ impl SettingsTab {
             SettingsTab::General => Icon::Folder,
             SettingsTab::ProjectDanger => Icon::Archive,
             SettingsTab::Agents => Icon::Settings,
-            SettingsTab::CliReference => Icon::Terminal,
             SettingsTab::Shortcuts => Icon::Zap,
             SettingsTab::Appearance => Icon::Sun,
             SettingsTab::LocalCore => Icon::Cpu,
@@ -397,12 +392,11 @@ impl AppState {
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_spawn(async move {
-                    core.agent_run()
-                        .apply_agent_setup(&ApplyAgentSetupRequest {
-                            action,
-                            agent,
-                            project_id,
-                        })
+                    core.agent_run().apply_agent_setup(&ApplyAgentSetupRequest {
+                        action,
+                        agent,
+                        project_id,
+                    })
                 })
                 .await;
             let _ = this.update(cx, |state, cx| {
@@ -985,9 +979,8 @@ mod tests {
             .map(SettingsTab::id)
             .collect();
         assert_eq!(project, ["general", "project-danger"]);
-        assert_eq!(SettingsTab::of(SettingsScope::App).count(), 6);
+        assert_eq!(SettingsTab::of(SettingsScope::App).count(), 5);
         assert_eq!(SettingsTab::Agents.heading(), "Agents");
-        assert_eq!(SettingsTab::CliReference.heading(), "Agents / CLI reference");
         assert_eq!(SettingsTab::LocalCore.heading(), "Local core");
         for tab in SettingsTab::ALL {
             assert_eq!(SettingsTab::from_id(tab.id()), Some(tab));

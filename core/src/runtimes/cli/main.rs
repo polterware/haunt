@@ -31,9 +31,11 @@ use super::structure;
 pub fn main() -> i32 {
     let mut os_args = std::env::args_os().skip(1);
     if os_args.next().as_deref() == Some(std::ffi::OsStr::new("--auto-link-cli")) {
-        if std::env::var_os("POLTERWARE_BIN").is_none()
-            && let Some(exe) = os_args.next()
-        {
+        let Some(exe) = os_args.next() else {
+            eprintln!("automatic CLI link: missing app executable");
+            return 1;
+        };
+        if std::env::var_os("POLTERWARE_BIN").is_none() {
             let result = (|| {
                 let home = crate::providers::agentsetup::home_dir()?;
                 let binary = crate::providers::agentsetup::command_binary()?;
@@ -46,6 +48,7 @@ pub fn main() -> i32 {
             })();
             if let Err(err) = result {
                 eprintln!("automatic CLI link: {err}");
+                return 1;
             }
         }
         return 0;

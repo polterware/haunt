@@ -7,6 +7,26 @@ use std::time::{Duration, Instant};
 use polterware_core::platform::coreclient;
 use serde_json::{Value, json};
 
+#[test]
+fn agentsetup_auto_link_cli_exit_status() {
+    let binary = env!("CARGO_BIN_EXE_polterware");
+    let run = |args: &[&str], home: bool, override_bin: bool| {
+        let mut cmd = Command::new(binary);
+        cmd.args(args).env_remove("POLTERWARE_BIN");
+        if !home {
+            cmd.env_remove("HOME");
+        }
+        if override_bin {
+            cmd.env("POLTERWARE_BIN", "override");
+        }
+        cmd.output().unwrap().status
+    };
+    assert!(!run(&["--auto-link-cli"], true, false).success());
+    assert!(!run(&["--auto-link-cli", "/tmp/app"], false, false).success());
+    assert!(run(&["--auto-link-cli", "/tmp/app"], true, false).success());
+    assert!(run(&["--auto-link-cli", "/tmp/app"], false, true).success());
+}
+
 struct CliHarness {
     _dir: tempfile::TempDir,
     db: std::path::PathBuf,

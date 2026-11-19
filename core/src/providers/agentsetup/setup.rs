@@ -327,6 +327,9 @@ fn same(a: &Path, b: &Path) -> bool {
 
 /// Links the bundled CLI without replacing a user-managed installation.
 pub fn auto_link_cli(home: &Path, executable: &Path, binary: &Path) -> Result<Option<PathBuf>> {
+    if unstable_bundle_path(executable) || unstable_bundle_path(binary) {
+        return Ok(None);
+    }
     let Some(contents) = executable
         .parent()
         .filter(|p| p.ends_with("Contents/MacOS"))
@@ -349,15 +352,38 @@ pub fn auto_link_cli(home: &Path, executable: &Path, binary: &Path) -> Result<Op
                 Err(err) if err.kind() != ErrorKind::NotFound => return Err(io_error(err)),
                 _ => {}
             }
-            fs::remove_file(&path).map_err(io_error)?;
         }
         Ok(_) => return Ok(None),
         Err(err) if err.kind() == ErrorKind::NotFound => {}
         Err(err) => return Err(io_error(err)),
     }
     fs::create_dir_all(parent_dir(&path)).map_err(io_error)?;
-    std::os::unix::fs::symlink(binary, &path).map_err(io_error)?;
+    // Each invocation owns its temporary link, even for concurrent launches.
+    let temporary = loop {
+        let name = format!(
+            ".polterware.{}.{:016x}.tmp",
+            std::process::id(),
+            rand::random::<u64>()
+        );
+        let candidate = parent_dir(&path).join(name);
+        match std::os::unix::fs::symlink(binary, &candidate) {
+            Ok(()) => break candidate,
+            Err(err) if err.kind() == ErrorKind::AlreadyExists => continue,
+            Err(err) => return Err(io_error(err)),
+        }
+    };
+    if let Err(err) = fs::rename(&temporary, &path) {
+        let _ = fs::remove_file(&temporary);
+        return Err(io_error(err));
+    }
     Ok(Some(path))
+}
+
+fn unstable_bundle_path(path: &Path) -> bool {
+    path.starts_with("/Volumes")
+        || path.components().any(|part| {
+            matches!(part, std::path::Component::Normal(name) if name == "target" || name == "AppTranslocation")
+        })
 }
 
 fn is_bundle_cli(path: &Path) -> bool {
@@ -1203,6 +1229,46 @@ mod tests {
             None
         );
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn auto_link_cli_skips_unstable_bundles() {
+        let f = fixture();
+        for prefix in ["target/release-bundle/1", "AppTranslocation/random/d"] {
+            let contents = f.home.join(prefix).join("Polterware.app/Contents");
+            let exe = contents.join("MacOS/Polterware");
+            let binary = contents.join("Resources/polterware");
+            fs::create_dir_all(binary.parent().unwrap()).unwrap();
+            fs::write(&binary, "binary").unwrap();
+            assert_eq!(auto_link_cli(&f.home, &exe, &binary).unwrap(), None);
+            assert!(!cli_path(&f.home).exists());
+        }
+        assert!(unstable_bundle_path(Path::new(
+            "/Volumes/Polterware/Polterware.app/Contents/MacOS/Polterware"
+        )));
+    }
+
+    #[test]
+    fn auto_link_cli_handles_concurrent_launches() {
+        let f = fixture();
+        let contents = f.home.join("Polterware.app/Contents");
+        let exe = contents.join("MacOS/Polterware");
+        let binary = contents.join("Resources/polterware");
+        fs::create_dir_all(binary.parent().unwrap()).unwrap();
+        fs::write(&binary, "binary").unwrap();
+        let barrier = std::sync::Barrier::new(16);
+        let home = &f.home;
+        std::thread::scope(|scope| {
+            for _ in 0..16 {
+                scope.spawn(|| {
+                    barrier.wait();
+                    auto_link_cli(home, &exe, &binary).unwrap();
+                });
+            }
+        });
+        let path = cli_path(&f.home);
+        assert!(same(&path, &binary));
+        assert_eq!(fs::read_dir(path.parent().unwrap()).unwrap().count(), 1);
     }
 
     #[test]

@@ -325,6 +325,76 @@ fn same(a: &Path, b: &Path) -> bool {
     }
 }
 
+/// Links the bundled CLI without replacing a user-managed installation.
+pub fn auto_link_cli(home: &Path, executable: &Path, binary: &Path) -> Result<Option<PathBuf>> {
+    if unstable_bundle_path(executable) || unstable_bundle_path(binary) {
+        return Ok(None);
+    }
+    let Some(contents) = executable
+        .parent()
+        .filter(|p| p.ends_with("Contents/MacOS"))
+        .and_then(Path::parent)
+    else {
+        return Ok(None);
+    };
+    let bundled = contents.join("Resources/polterware");
+    if !is_bundle_cli(&bundled) || !same(&bundled, binary) {
+        return Ok(None);
+    }
+    let path = cli_path(home);
+    match fs::symlink_metadata(&path) {
+        Ok(info) if info.file_type().is_symlink() => {
+            if same(&path, binary) {
+                return Ok(None);
+            }
+            match fs::canonicalize(&path) {
+                Ok(target) if !is_bundle_cli(&target) => return Ok(None),
+                Err(err) if err.kind() != ErrorKind::NotFound => return Err(io_error(err)),
+                _ => {}
+            }
+        }
+        Ok(_) => return Ok(None),
+        Err(err) if err.kind() == ErrorKind::NotFound => {}
+        Err(err) => return Err(io_error(err)),
+    }
+    fs::create_dir_all(parent_dir(&path)).map_err(io_error)?;
+    // Each invocation owns its temporary link, even for concurrent launches.
+    let temporary = loop {
+        let name = format!(
+            ".polterware.{}.{:016x}.tmp",
+            std::process::id(),
+            rand::random::<u64>()
+        );
+        let candidate = parent_dir(&path).join(name);
+        match std::os::unix::fs::symlink(binary, &candidate) {
+            Ok(()) => break candidate,
+            Err(err) if err.kind() == ErrorKind::AlreadyExists => continue,
+            Err(err) => return Err(io_error(err)),
+        }
+    };
+    if let Err(err) = fs::rename(&temporary, &path) {
+        let _ = fs::remove_file(&temporary);
+        return Err(io_error(err));
+    }
+    Ok(Some(path))
+}
+
+fn unstable_bundle_path(path: &Path) -> bool {
+    path.starts_with("/Volumes")
+        || path.components().any(|part| {
+            matches!(part, std::path::Component::Normal(name) if name == "target" || name == "AppTranslocation")
+        })
+}
+
+fn is_bundle_cli(path: &Path) -> bool {
+    path.ends_with("Contents/Resources/polterware")
+        && path
+            .parent()
+            .and_then(Path::parent)
+            .and_then(Path::parent)
+            .is_some_and(|p| p.extension().is_some_and(|e| e == "app"))
+}
+
 /// Points the `polterware` command at `binary`, replacing whatever held its
 /// place: a link, or an older polterware copy. It refuses a folder.
 pub fn link_cli(home: &Path, binary: &str) -> Result<PathBuf> {
@@ -504,13 +574,7 @@ pub fn set_session_hook_enabled(state_dir: &Path, enabled: bool) -> Result<()> {
 /// Registers `agent`'s SessionStart hook for `binary` and sets the enabled
 /// flag, or removes the hook, and the flag with the last one. An empty `agent`
 /// is Claude Code.
-pub fn set_hook(
-    home: &Path,
-    binary: &str,
-    state_dir: &Path,
-    agent: &str,
-    on: bool,
-) -> Result<()> {
+pub fn set_hook(home: &Path, binary: &str, state_dir: &Path, agent: &str, on: bool) -> Result<()> {
     let agent = match agent.trim() {
         "" => "claude",
         agent => agent,
@@ -1118,6 +1182,96 @@ mod tests {
     }
 
     #[test]
+    fn auto_link_cli_respects_existing_installations() {
+        let f = fixture();
+        let contents = f.home.join("Polterware.app/Contents");
+        let exe = contents.join("MacOS/Polterware");
+        let binary = contents.join("Resources/polterware");
+        fs::create_dir_all(binary.parent().unwrap()).unwrap();
+        fs::write(&binary, "binary").unwrap();
+        let path = cli_path(&f.home);
+        assert_eq!(
+            auto_link_cli(&f.home, &exe, &binary).unwrap(),
+            Some(path.clone())
+        );
+        assert_eq!(read_cli(&f.home, binary.to_str().unwrap()).state, LINKED);
+        assert_eq!(auto_link_cli(&f.home, &exe, &binary).unwrap(), None);
+
+        fs::remove_file(&path).unwrap();
+        std::os::unix::fs::symlink(f.home.join("missing"), &path).unwrap();
+        assert_eq!(
+            auto_link_cli(&f.home, &exe, &binary).unwrap(),
+            Some(path.clone())
+        );
+
+        let old = f.home.join("Old.app/Contents/Resources/polterware");
+        fs::create_dir_all(old.parent().unwrap()).unwrap();
+        fs::write(&old, "old").unwrap();
+        fs::remove_file(&path).unwrap();
+        std::os::unix::fs::symlink(&old, &path).unwrap();
+        assert_eq!(
+            auto_link_cli(&f.home, &exe, &binary).unwrap(),
+            Some(path.clone())
+        );
+        assert!(same(&path, &binary));
+
+        fs::remove_file(&path).unwrap();
+        fs::write(&path, "user").unwrap();
+        assert_eq!(auto_link_cli(&f.home, &exe, &binary).unwrap(), None);
+        assert_eq!(fs::read_to_string(&path).unwrap(), "user");
+        fs::remove_file(&path).unwrap();
+        std::os::unix::fs::symlink(&f.binary, &path).unwrap();
+        assert_eq!(auto_link_cli(&f.home, &exe, &binary).unwrap(), None);
+        assert_eq!(fs::read_link(&path).unwrap(), PathBuf::from(&f.binary));
+        fs::remove_file(&path).unwrap();
+        assert_eq!(
+            auto_link_cli(&f.home, Path::new(&f.binary), &binary).unwrap(),
+            None
+        );
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn auto_link_cli_skips_unstable_bundles() {
+        let f = fixture();
+        for prefix in ["target/release-bundle/1", "AppTranslocation/random/d"] {
+            let contents = f.home.join(prefix).join("Polterware.app/Contents");
+            let exe = contents.join("MacOS/Polterware");
+            let binary = contents.join("Resources/polterware");
+            fs::create_dir_all(binary.parent().unwrap()).unwrap();
+            fs::write(&binary, "binary").unwrap();
+            assert_eq!(auto_link_cli(&f.home, &exe, &binary).unwrap(), None);
+            assert!(!cli_path(&f.home).exists());
+        }
+        assert!(unstable_bundle_path(Path::new(
+            "/Volumes/Polterware/Polterware.app/Contents/MacOS/Polterware"
+        )));
+    }
+
+    #[test]
+    fn auto_link_cli_handles_concurrent_launches() {
+        let f = fixture();
+        let contents = f.home.join("Polterware.app/Contents");
+        let exe = contents.join("MacOS/Polterware");
+        let binary = contents.join("Resources/polterware");
+        fs::create_dir_all(binary.parent().unwrap()).unwrap();
+        fs::write(&binary, "binary").unwrap();
+        let barrier = std::sync::Barrier::new(16);
+        let home = &f.home;
+        std::thread::scope(|scope| {
+            for _ in 0..16 {
+                scope.spawn(|| {
+                    barrier.wait();
+                    auto_link_cli(home, &exe, &binary).unwrap();
+                });
+            }
+        });
+        let path = cli_path(&f.home);
+        assert!(same(&path, &binary));
+        assert_eq!(fs::read_dir(path.parent().unwrap()).unwrap().count(), 1);
+    }
+
+    #[test]
     fn install_skill_overwrites_an_outdated_copy() {
         let f = fixture();
         let dir = resolve_skill(&f.home, "codex").unwrap().dir;
@@ -1240,8 +1394,9 @@ mod tests {
         for agent in HOOK_AGENTS {
             set_hook(home, bin, state, agent, true).unwrap();
         }
-        let json =
-            |p: PathBuf| -> Value { serde_json::from_str(&fs::read_to_string(p).unwrap()).unwrap() };
+        let json = |p: PathBuf| -> Value {
+            serde_json::from_str(&fs::read_to_string(p).unwrap()).unwrap()
+        };
         let cmd = |agent: &str| format!("{bin} hook --agent {agent}");
 
         let codex = json(home.join(".codex/hooks.json"));

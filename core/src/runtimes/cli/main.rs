@@ -29,6 +29,27 @@ use super::structure;
 
 /// The binary's entry point: parses the arguments and answers the exit code.
 pub fn main() -> i32 {
+    let mut os_args = std::env::args_os().skip(1);
+    if os_args.next().as_deref() == Some(std::ffi::OsStr::new("--auto-link-cli")) {
+        if std::env::var_os("POLTERWARE_BIN").is_none()
+            && let Some(exe) = os_args.next()
+        {
+            let result = (|| {
+                let home = crate::providers::agentsetup::home_dir()?;
+                let binary = crate::providers::agentsetup::command_binary()?;
+                crate::providers::agentsetup::setup::auto_link_cli(
+                    std::path::Path::new(&home),
+                    std::path::Path::new(&exe),
+                    &binary,
+                )?;
+                Ok::<_, crate::providers::agentsetup::Error>(())
+            })();
+            if let Err(err) = result {
+                eprintln!("automatic CLI link: {err}");
+            }
+        }
+        return 0;
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     run(&args)
 }

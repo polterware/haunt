@@ -5,7 +5,6 @@ pub mod commander;
 mod commander_route;
 pub mod compose;
 pub mod core_status;
-pub mod help;
 pub mod inbox;
 pub mod knowledge;
 pub mod knowledge_page;

@@ -38,7 +38,7 @@ use crate::views::new_project::NewProjectView;
 use crate::views::projects::ProjectsView;
 use crate::views::settings::SettingsView;
 use crate::views::structure::StructureView;
-use crate::views::titlebar::{HelpParts, TitlebarParts};
+use crate::views::titlebar::TitlebarParts;
 use crate::views::{sidebar, titlebar};
 
 actions!(
@@ -96,7 +96,6 @@ pub struct AppView {
     new_project: Entity<NewProjectView>,
     new_project_was_open: bool,
     titlebar: TitlebarParts,
-    help: HelpParts,
     /// `POLTERWARE_BENCH`: the file `projects-ready` goes to, until it has been written.
     bench: Option<std::path::PathBuf>,
     /// The keystroke Commander answers, as last bound.
@@ -162,7 +161,6 @@ impl AppView {
         }
         // Over Commander, a dialog, or the settings, the rest are theirs.
         if app.commander_open()
-            || app.help_topic().is_some()
             || app.new_project_open()
             || app.settings_tab().is_some()
             || self.quit_ask.is_some()
@@ -256,11 +254,7 @@ impl AppView {
             return;
         }
         let app = self.state.read(cx);
-        if app.commander_open()
-            || app.help_topic().is_some()
-            || app.new_project_open()
-            || app.settings_tab().is_some()
-        {
+        if app.commander_open() || app.new_project_open() || app.settings_tab().is_some() {
             return;
         }
         if toggle_layout || set_milestone {
@@ -370,8 +364,6 @@ impl AppView {
             }
         })
         .detach();
-        let help = cx.new(ListPopover::new);
-        cx.observe(&help, |_, _, cx| cx.notify()).detach();
         focus_handle.focus(window);
         // The MCP helper this app started stops with it, as the Electron main process stops it.
         cx.on_app_quit({
@@ -409,10 +401,6 @@ impl AppView {
                 switcher,
                 switcher_search,
                 switcher_anchor: AnchorSlot::default(),
-            },
-            help: HelpParts {
-                popover: help,
-                anchor: AnchorSlot::default(),
             },
             bench: crate::shots::bench_file(),
             commander_binding: "cmd-k".into(),
@@ -532,11 +520,6 @@ impl AppView {
             window,
             cx,
         );
-    }
-
-    /// Opens or closes Help's topics, as the title bar's "?" does.
-    pub fn toggle_help(&self, window: &mut Window, cx: &mut App) {
-        titlebar::open_help(&self.help.popover, &self.state, window, cx);
     }
 
     fn page(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -665,8 +648,6 @@ impl Render for AppView {
                 this.update_state(cx, |state| {
                     if state.commander_open() {
                         state.set_commander(false);
-                    } else if state.help_topic().is_some() {
-                        state.set_help_topic(None);
                     } else if state.new_project_open() {
                         state.close_new_project();
                     } else if state.settings_tab().is_some() {
@@ -676,32 +657,12 @@ impl Render for AppView {
                     }
                 });
             }))
-            .child(titlebar::titlebar(&self.state, &self.titlebar, &self.help, window, cx))
+            .child(titlebar::titlebar(&self.state, &self.titlebar, window, cx))
             .child(body);
         if let Some(anchor) = self.titlebar.switcher_anchor.get()
             && self.titlebar.switcher.read(cx).is_open()
         {
             root = root.child(window_anchor(anchor, self.titlebar.switcher.clone()));
-        }
-        if let Some(anchor) = self.help.anchor.get()
-            && self.help.popover.read(cx).is_open()
-        {
-            root = root.child(window_anchor(anchor, self.help.popover.clone()));
-        }
-        if let Some(topic) = self.state.read(cx).help_topic() {
-            let close = self.state.clone();
-            root = root.child(modal_layer(
-                1.0,
-                true,
-                Rc::new(move |_, cx: &mut App| {
-                    close.update(cx, |state, cx| {
-                        state.set_help_topic(None);
-                        cx.notify();
-                    });
-                }),
-                crate::views::help::help_dialog(&self.state, topic, cx),
-                &theme,
-            ));
         }
         if new_project_open {
             // A press on the scrim closes it, unless the store is empty.

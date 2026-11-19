@@ -88,14 +88,6 @@ const ITEMS: &[Item] = &[
         None,
     ),
     item(
-        "nav.cli-reference",
-        "Open App settings > CLI reference",
-        "Navigation",
-        Icon::Terminal,
-        TileTone::Identity,
-        None,
-    ),
-    item(
         "action.open-sync",
         "Open App settings > Local core",
         "Actions",
@@ -381,7 +373,6 @@ impl CommanderView {
                 "nav.activity" => state.go_section(Section::Activity, cx),
                 "nav.settings" => state.open_settings(SettingsTab::General, cx),
                 "nav.app-settings" => state.open_settings(SettingsTab::Agents, cx),
-                "nav.cli-reference" => state.open_settings(SettingsTab::CliReference, cx),
                 "action.open-sync" => state.open_settings(SettingsTab::LocalCore, cx),
                 "action.show-shortcuts" => state.open_settings(SettingsTab::Shortcuts, cx),
                 "action.create-card" => state.compose(
@@ -447,17 +438,13 @@ mod tests {
         let normal = filtered_items(false, "");
         assert_eq!(normal[0].id, "nav.inbox");
         assert_eq!(normal[1].id, "nav.milestones");
-        assert_eq!(normal[10].group, "Actions");
+        assert_eq!(normal[9].group, "Actions");
         assert_eq!(
             filtered_items(true, "")[..2]
                 .iter()
                 .map(|i| i.id)
                 .collect::<Vec<_>>(),
             ["action.copy-brief", "action.dispatch-card"]
-        );
-        assert_eq!(
-            filtered_items(false, "SETTINGS > CLI")[0].id,
-            "nav.cli-reference"
         );
         assert!(filtered_items(false, "copy agent brief").is_empty());
     }

@@ -2,7 +2,7 @@
 //! the page, polterware-ui's [`settings_dialog`], titled by its scope. Project settings (the
 //! sidebar's footer) has General and Danger zone under the Project
 //! group; App settings (the title bar's gear, beside Commander) has the Agents group (MCP
-//! server, Agent setup, Hooks, AI skill, CLI reference) and the App group (Shortcuts,
+//! server, Agent setup, Hooks, AI skill) and the App group (Shortcuts,
 //! Appearance, Local core, Danger zone). The panel's heading is `Group / Label`, the
 //! App group's only its label. The rail's search finds the settings of the open scope, the
 //! shortcuts, and the CLI's commands, and a result opens its page.
@@ -18,7 +18,6 @@ mod project;
 
 use std::collections::BTreeMap;
 use std::rc::Rc;
-use std::time::Instant;
 
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FocusHandle, IntoElement, Render,
@@ -33,7 +32,6 @@ use polterware_ui::text_input::{FieldSize, TextInput};
 use polterware_ui::theme::Theme;
 
 use super::picker::Picker;
-use crate::cli_reference;
 use crate::shortcuts;
 use crate::state::{AppState, SettingsScope, SettingsTab};
 
@@ -73,8 +71,6 @@ pub struct SettingsView {
     quit_picker: Picker,
     /// The shortcut being recorded, and the interceptor that hears its keys.
     recording: Option<(&'static str, Subscription)>,
-    /// The CLI reference's copy button that shows its check, and since when.
-    copied: Option<(String, Instant)>,
 }
 
 impl SettingsView {
@@ -143,7 +139,6 @@ impl SettingsView {
             idle_picker: Picker::new(cx),
             quit_picker: Picker::new(cx),
             recording: None,
-            copied: None,
         }
     }
 
@@ -259,9 +254,6 @@ impl SettingsView {
                     "The session hook for each agent and the Polterware plugin hook switches.",
                 )
                 .keywords("hooks session start codex claude cursor grok copilot gemini qwen status stop lint context"),
-            entry(SettingsTab::CliReference, "CLI reference", "CLI reference")
-                .description("Every polterware command, its options, and the interactive keys.")
-                .keywords("command line terminal flags markdown"),
             entry(SettingsTab::Appearance, "Appearance", "App icon")
                 .description("Choose the Polterware icon shown in the Dock and Finder on macOS.")
                 .keywords("appearance icon dock default ice fire"),
@@ -281,11 +273,6 @@ impl SettingsView {
                     .keywords(format!("{} keyboard chord", group.label()))
             }));
         }
-        entries.extend(cli_reference::reference().commands.iter().map(|command| {
-            entry(SettingsTab::CliReference, "Commands", &command.name)
-                .description(command.summary.clone())
-                .keywords("cli command")
-        }));
         entries
             .into_iter()
             .filter(|entry| {
@@ -300,7 +287,6 @@ impl SettingsView {
             SettingsTab::General => self.general_page(window, cx),
             SettingsTab::ProjectDanger => self.project_danger_page(cx),
             SettingsTab::Agents => self.agents_page(cx),
-            SettingsTab::CliReference => self.cli_reference_page(window, cx),
             SettingsTab::Shortcuts => self.shortcuts_page(cx),
             SettingsTab::Appearance => self.appearance_page(window, cx),
             SettingsTab::LocalCore => self.core_page(window, cx),

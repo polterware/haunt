@@ -3,7 +3,6 @@
 
 pub mod app;
 pub mod canvas;
-pub mod cli_reference;
 pub mod client;
 pub mod contracts;
 pub mod dispatch;

@@ -84,3 +84,40 @@ fn slow_subscribers_get_a_resync() {
     assert_eq!(second.kinds, strings(&[KIND_WORK]));
     assert!(subscription.try_recv().is_none());
 }
+
+#[test]
+fn waiting_subscribers_wake_on_change_and_stop() {
+    let bus = Bus::new();
+    let subscription = bus.subscribe(0);
+    let (ready, waiting) = std::sync::mpsc::channel();
+    let (result, received) = std::sync::mpsc::channel();
+    let thread = std::thread::spawn(move || {
+        ready.send(()).unwrap();
+        result.send(subscription.recv()).unwrap();
+        ready.send(()).unwrap();
+        result.send(subscription.recv()).unwrap();
+    });
+    waiting.recv_timeout(Duration::from_secs(1)).unwrap();
+    bus.record(&["projects".to_string()], &[], &[]);
+    bus.flush();
+    assert!(
+        received
+            .recv_timeout(Duration::from_secs(1))
+            .unwrap()
+            .is_some()
+    );
+    waiting.recv_timeout(Duration::from_secs(1)).unwrap();
+    bus.stop();
+    assert!(
+        received
+            .recv_timeout(Duration::from_secs(1))
+            .unwrap()
+            .is_none()
+    );
+    thread.join().unwrap();
+    assert!(
+        bus.subscribe(0)
+            .recv_timeout(Duration::from_secs(1))
+            .is_none()
+    );
+}

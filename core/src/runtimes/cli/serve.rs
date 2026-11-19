@@ -101,12 +101,7 @@ pub fn run_serve(db_path: &str, args: &[String]) -> CliResult {
         let core = Arc::clone(&core);
         let mut err_out = std::io::stderr();
         std::thread::spawn(move || {
-            local_core::agents_sync::run_agents_sync(
-                &core,
-                core.done(),
-                AGENTS_SYNC_DELAY,
-                &mut err_out,
-            );
+            local_core::agents_sync::run_agents_sync(&core, AGENTS_SYNC_DELAY, &mut err_out);
         });
     }
 
@@ -139,7 +134,7 @@ pub fn run_serve(db_path: &str, args: &[String]) -> CliResult {
                 _ = sigint.recv() => break,
                 _ = sigterm.recv() => break,
                 _ = sighup.recv() => break,
-                _ = ticker.tick() => {
+                _ = ticker.tick(), if idle.is_some() => {
                     if let Some(after) = idle
                         && core.idle(after)
                     {

@@ -9,8 +9,6 @@ use std::io::Write;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use tokio::sync::watch;
-
 use crate::compositions::wedge;
 use crate::domains::polter;
 use crate::local_v1;
@@ -27,10 +25,6 @@ const AGENTS_SYNC_KINDS: [&str; 4] = [
     events::KIND_SETTINGS,
     events::KIND_PROJECTS,
 ];
-
-/// The longest the background loop sleeps before checking the stop signal
-/// again; the stop channel has no blocking wait of its own.
-const STOP_POLL: Duration = Duration::from_millis(10);
 
 pub fn routes() -> Vec<Route> {
     vec![Route::unary(
@@ -72,16 +66,12 @@ pub fn set_agents_sync(
 }
 
 /// Rewrites the AGENTS.md blocks of the projects with sync on, `delay` after a
-/// change that can affect them, until `stop` closes. Changes that arrive in the
+/// change that can affect them, until the core stops. Changes that arrive in the
 /// meantime join the same pass. Writing files never touches the store, so a
 /// pass does not start another. Failures go to `err_out`.
-pub fn run_agents_sync<W: Write>(
-    core: &Arc<Core>,
-    stop: watch::Receiver<bool>,
-    delay: Duration,
-    err_out: &mut W,
-) {
+pub fn run_agents_sync<W: Write>(core: &Arc<Core>, delay: Duration, err_out: &mut W) {
     let subscription = core.bus.subscribe(0);
+    let stop = core.done();
     let mut pending: HashSet<String> = HashSet::new();
     let mut every_project = false;
     let mut fire: Option<Instant> = None;
@@ -99,10 +89,15 @@ pub fn run_agents_sync<W: Write>(
             continue;
         }
         let wait = match fire {
-            Some(deadline) => (deadline - Instant::now()).min(STOP_POLL),
-            None => STOP_POLL,
+            Some(deadline) => deadline.saturating_duration_since(Instant::now()),
+            None => Duration::MAX,
         };
-        let Some(change) = subscription.recv_timeout(wait) else {
+        let change = if fire.is_some() {
+            subscription.recv_timeout(wait)
+        } else {
+            subscription.recv()
+        };
+        let Some(change) = change else {
             continue;
         };
         let relevant = change.resync
@@ -210,13 +205,12 @@ mod tests {
             .expect("apply");
         };
 
-        let (stop, stopped) = watch::channel(false);
         let errors = Arc::new(Mutex::new(Vec::new()));
         let writer = SharedBuffer(Arc::clone(&errors));
         let core = Arc::clone(&harness.core);
         let handle = std::thread::spawn(move || {
             let mut writer = writer;
-            run_agents_sync(&core, stopped, Duration::from_millis(10), &mut writer);
+            run_agents_sync(&core, Duration::from_millis(10), &mut writer);
         });
         let deadline = Instant::now() + Duration::from_secs(1);
         while harness.core.bus.subscribers() == 0 && Instant::now() < deadline {
@@ -305,7 +299,7 @@ mod tests {
             read()
         );
 
-        let _ = stop.send(true);
+        harness.core.stop();
         handle.join().expect("background pass");
         let errors = errors.lock().unwrap_or_else(|poison| poison.into_inner());
         assert!(

@@ -67,7 +67,7 @@ pub fn write_marketplace(dir: &Path) -> Result<()> {
         "plugins": [{
             "name": PLUGIN_NAME,
             "source": format!("./plugins/{PLUGIN_NAME}"),
-            "description": "Write Polterware Work cards in Polter format, lint .pw.md files, and audit each session as one AgentRun.",
+            "description": "Write Haunt Work cards in Polter format, lint .pw.md files, and audit each session as one AgentRun.",
         }],
     });
     let mut body = serde_json::to_string_pretty(&manifest).map_err(json_error)?;

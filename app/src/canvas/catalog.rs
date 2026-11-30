@@ -251,12 +251,7 @@ pub const COMPONENTS: [Component; 42] = [
         "mcp",
         "MCP server",
         "ai",
-        &[
-            "Polterware MCP",
-            "GitHub MCP",
-            "Filesystem MCP",
-            "Postgres MCP",
-        ],
+        &["Haunt MCP", "GitHub MCP", "Filesystem MCP", "Postgres MCP"],
         Icon::McpServerIcon,
     ),
     component(

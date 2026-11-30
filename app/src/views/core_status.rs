@@ -62,7 +62,7 @@ pub fn core_status(state: &Entity<AppState>, cx: &App) -> Option<AnyElement> {
                 }
                 None => {
                     body = body.child(line(
-                        "Open the Polterware Desktop, or set POLTERWARE_BIN to a polterware binary."
+                        "Open the Haunt Desktop, or set POLTERWARE_BIN to a polterware binary."
                             .into(),
                     ));
                 }

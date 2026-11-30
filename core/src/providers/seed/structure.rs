@@ -7,8 +7,8 @@
 /// segment only when that checkout is registered.
 pub(crate) const STRUCTURE_POLTER: &str = r#"---
 polter: 1
-summary: Describe Polterware as a Structure and Work board
-rationale: Polterware is managed with its own build, so its structure and roadmap are the seed
+summary: Describe Haunt as a Structure and Work board
+rationale: Haunt is managed with its own build, so its structure and roadmap are the seed
 ---
 
 #### rule no-planned-as-shipped: Never describe planned capabilities as shipped
@@ -140,7 +140,7 @@ Finds or starts the local core and attaches to it.
 # agents: Agent integration
 level: domain
 
-How Claude Code, Codex, and Cursor reach Polterware, and what a session leaves behind.
+How Claude Code, Codex, and Cursor reach Haunt, and what a session leaves behind.
 
 # agents/setup: Agent setup
 level: component · under: agents · path: backend/providers/agentsetup · kind: agent · tech: Go · repo: main
@@ -241,7 +241,7 @@ One core owns SQLite; every client attaches to it and sees changes without a rel
 ## continuity-loop: Continuity loop
 stage: verify · under: cli/commands
 
-Switch between Codex and Claude on Polterware's own development without re-explaining context.
+Switch between Codex and Claude on Haunt's own development without re-explaining context.
 
 - [x] Handoff records and polterware handoff §backend/runtimes/cli/*§
 - [x] polterware status with card, branch, and last handoff
@@ -328,7 +328,7 @@ Live sessions, their claims and branch, and recent handoffs.
 ## agent-setup: Agent setup
 stage: verify · under: agents/setup
 
-The operator chooses what Polterware installs into each agent.
+The operator chooses what Haunt installs into each agent.
 
 - [x] Embedded Claude Code plugin and per-hook switches §backend/providers/agentsetup/*§
 - [x] Codex and other agents: skill file and AGENTS.md line
@@ -336,14 +336,14 @@ The operator chooses what Polterware installs into each agent.
 - [ ] Register Cursor, Claude Code, and Codex on this machine
 ! Nothing requires hooks
 
-## local-build-dogfood: Manage Polterware with its own build
+## local-build-dogfood: Manage Haunt with its own build
 stage: build · under: cli/commands
 
-Run Polterware on its own repository from a local build, and judge every seeded item.
+Run Haunt on its own repository from a local build, and judge every seeded item.
 
 - [x] Test sweep green for Go and TypeScript
 - [x] Build the CLI and the unsigned macOS app
-- [x] Seed the real Polterware project
+- [x] Seed the real Haunt project
 - [ ] Open the packaged app and confirm it starts and attaches to the core
 - [ ] Connect Cursor, Claude Code, and Codex to the built CLI
 - [ ] Sign and notarize the macOS build
@@ -352,8 +352,8 @@ Run Polterware on its own repository from a local build, and judge every seeded 
 handoff:
 branch: feat/structure-grounded-sdd
 agent: claude-code
-goal: Manage Polterware with its own build
-done: tests green, CLI and macOS app built, real Polterware project seeded
+goal: Manage Haunt with its own build
+done: tests green, CLI and macOS app built, real Haunt project seeded
 in_progress: reviewing the seeded project in the app
 next: open the packaged app and connect the agents
 touched: backend/providers/seed/seed.go
@@ -376,9 +376,9 @@ Decide who creates System and Domain nodes.
 ## external-task-sources: External task sources
 stage: shape · under: core/work
 
-Decide whether Polterware owns tasks or reads them from an issue tracker.
+Decide whether Haunt owns tasks or reads them from an issue tracker.
 
-? Does Polterware own tasks or read them from GitHub Issues or Linear? (own | read and link | both)
+? Does Haunt own tasks or read them from GitHub Issues or Linear? (own | read and link | both)
 
 ## default-route: Default route
 stage: shape · under: desktop/app
@@ -424,7 +424,7 @@ Project sync across machines, managed backup, and hosted MCP on the same project
 
 ? For a teammate on Cloud, does delivered mean on main or in production?
 
-## web-app: Polterware Web App
+## web-app: Haunt Web App
 stage: shape · under: web/site
 
 The authenticated hosted surface. The Website exists; the Web App does not.

@@ -155,7 +155,7 @@ pub fn cli_path(home: &Path) -> PathBuf {
 
 /// Resolves the `polterware` binary that `link_cli` and session hooks point at:
 /// `POLTERWARE_BIN` when set, else the bundled `Contents/Resources/polterware`
-/// or `/Applications/Polterware.app/Contents/Resources/polterware`, else this
+/// or `/Applications/Haunt.app/Contents/Resources/polterware`, else this
 /// executable.
 pub fn command_binary() -> Result<PathBuf> {
     if let Some(bin) = env_value("POLTERWARE_BIN").filter(|s| !s.is_empty()) {
@@ -177,7 +177,7 @@ pub fn command_binary() -> Result<PathBuf> {
     if exe.file_name().and_then(|n| n.to_str()) == Some("polterware") {
         return Ok(exe);
     }
-    let app_bundled = PathBuf::from("/Applications/Polterware.app/Contents/Resources/polterware");
+    let app_bundled = PathBuf::from("/Applications/Haunt.app/Contents/Resources/polterware");
     if app_bundled.is_file() {
         return Ok(app_bundled);
     }
@@ -1184,8 +1184,8 @@ mod tests {
     #[test]
     fn auto_link_cli_respects_existing_installations() {
         let f = fixture();
-        let contents = f.home.join("Polterware.app/Contents");
-        let exe = contents.join("MacOS/Polterware");
+        let contents = f.home.join("Haunt.app/Contents");
+        let exe = contents.join("MacOS/Haunt");
         let binary = contents.join("Resources/polterware");
         fs::create_dir_all(binary.parent().unwrap()).unwrap();
         fs::write(&binary, "binary").unwrap();
@@ -1235,8 +1235,8 @@ mod tests {
     fn auto_link_cli_skips_unstable_bundles() {
         let f = fixture();
         for prefix in ["target/release-bundle/1", "AppTranslocation/random/d"] {
-            let contents = f.home.join(prefix).join("Polterware.app/Contents");
-            let exe = contents.join("MacOS/Polterware");
+            let contents = f.home.join(prefix).join("Haunt.app/Contents");
+            let exe = contents.join("MacOS/Haunt");
             let binary = contents.join("Resources/polterware");
             fs::create_dir_all(binary.parent().unwrap()).unwrap();
             fs::write(&binary, "binary").unwrap();
@@ -1244,15 +1244,15 @@ mod tests {
             assert!(!cli_path(&f.home).exists());
         }
         assert!(unstable_bundle_path(Path::new(
-            "/Volumes/Polterware/Polterware.app/Contents/MacOS/Polterware"
+            "/Volumes/Polterware/Haunt.app/Contents/MacOS/Haunt"
         )));
     }
 
     #[test]
     fn auto_link_cli_handles_concurrent_launches() {
         let f = fixture();
-        let contents = f.home.join("Polterware.app/Contents");
-        let exe = contents.join("MacOS/Polterware");
+        let contents = f.home.join("Haunt.app/Contents");
+        let exe = contents.join("MacOS/Haunt");
         let binary = contents.join("Resources/polterware");
         fs::create_dir_all(binary.parent().unwrap()).unwrap();
         fs::write(&binary, "binary").unwrap();

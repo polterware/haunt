@@ -32,19 +32,19 @@ mod tests {
     #[test]
     fn detects_only_an_app_executable() {
         assert_eq!(
-            bundle_resources(Path::new("/tmp/Polterware.app/Contents/MacOS/Polterware")),
-            Some(PathBuf::from("/tmp/Polterware.app/Contents/Resources"))
+            bundle_resources(Path::new("/tmp/Haunt.app/Contents/MacOS/Haunt")),
+            Some(PathBuf::from("/tmp/Haunt.app/Contents/Resources"))
         );
         assert_eq!(
             bundle_resources(Path::new("/tmp/target/release/polterware-gpui")),
             None
         );
         assert_eq!(
-            bundle_resources(Path::new("/tmp/no.app/Other/MacOS/Polterware")),
+            bundle_resources(Path::new("/tmp/no.app/Other/MacOS/Haunt")),
             None
         );
         assert_eq!(
-            bundle_resources(Path::new("/tmp/not-app/Contents/MacOS/Polterware")),
+            bundle_resources(Path::new("/tmp/not-app/Contents/MacOS/Haunt")),
             None
         );
     }

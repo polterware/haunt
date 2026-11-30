@@ -108,7 +108,7 @@ pub fn spec_topics() -> [(&'static str, &'static str); 5] {
         (
             "canvas",
             concat!(
-                "Polterware canvases are Mermaid text.\n",
+                "Haunt canvases are Mermaid text.\n",
                 "\n",
                 "flowchart LR\n",
                 "  n1@{ label: \"Orders\", kind: service, ref: node/01HT, props: \"{\\\"technology\\\":\\\"Go\\\"}\" }\n",

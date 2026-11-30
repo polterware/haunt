@@ -803,7 +803,7 @@ impl AppState {
         !std::mem::replace(&mut self.settings.auto_start_tried, true)
     }
 
-    /// Start the core when Polterware opens (`autoStart`), when there is a binary to start.
+    /// Start the core when Haunt opens (`autoStart`), when there is a binary to start.
     pub(super) fn auto_start_wanted(&self) -> bool {
         self.settings.core_prefs.auto_start && client::cli_binary().is_some()
     }

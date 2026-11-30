@@ -142,7 +142,7 @@ fn cli_candidates(
         candidates.push(PathBuf::from(path));
     }
     candidates.push(PathBuf::from(
-        "/Applications/Polterware.app/Contents/Resources/polterware",
+        "/Applications/Haunt.app/Contents/Resources/polterware",
     ));
     candidates.push(Path::new(env!("CARGO_MANIFEST_DIR")).join("../dist/polterware"));
     candidates
@@ -154,17 +154,17 @@ mod binary_tests {
     #[test]
     fn bundle_binary_precedes_existing_candidates() {
         let paths = cli_candidates(
-            Some(Path::new("/tmp/Polterware.app/Contents/MacOS/Polterware")),
+            Some(Path::new("/tmp/Haunt.app/Contents/MacOS/Haunt")),
             Some("/custom/core".into()),
         );
         assert_eq!(
             paths[0],
-            Path::new("/tmp/Polterware.app/Contents/Resources/polterware")
+            Path::new("/tmp/Haunt.app/Contents/Resources/polterware")
         );
         assert_eq!(paths[1], Path::new("/custom/core"));
         assert_eq!(
             cli_candidates(Some(Path::new("/tmp/core")), None)[0],
-            Path::new("/Applications/Polterware.app/Contents/Resources/polterware")
+            Path::new("/Applications/Haunt.app/Contents/Resources/polterware")
         );
     }
 }

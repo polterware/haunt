@@ -240,13 +240,13 @@ impl SettingsView {
             .description("Choose the app icon and macOS window chrome on this computer.")
             .child(
                 settings_row("App icon")
-                    .description("Choose the Polterware icon shown in the Dock and Finder on macOS.")
+                    .description("Choose the Haunt icon shown in the Dock and Finder on macOS.")
                     .child(icon_choice),
             )
             .child(
                 settings_row("Reduce transparency")
                     .description(
-                        "On macOS, the title bar and sidebar can show a frosted glass view of windows behind Polterware. This uses a solid fill instead.",
+                        "On macOS, the title bar and sidebar can show a frosted glass view of windows behind Haunt. This uses a solid fill instead.",
                     )
                     .child(self.transparency.clone()),
             )
@@ -391,10 +391,8 @@ impl SettingsView {
         }
         group
             .child(idle_row.child(idle_select))
-            .child(
-                settings_row("Start the core when Polterware opens").child(self.auto_start.clone()),
-            )
-            .child(settings_row("When quitting Polterware").child(quit_select))
+            .child(settings_row("Start the core when Haunt opens").child(self.auto_start.clone()))
+            .child(settings_row("When quitting Haunt").child(quit_select))
             .into_any_element()
     }
 

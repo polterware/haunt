@@ -255,7 +255,7 @@ impl SettingsView {
                 )
                 .keywords("hooks session start codex claude cursor grok copilot gemini qwen status stop lint context"),
             entry(SettingsTab::Appearance, "Appearance", "App icon")
-                .description("Choose the Polterware icon shown in the Dock and Finder on macOS.")
+                .description("Choose the Haunt icon shown in the Dock and Finder on macOS.")
                 .keywords("appearance icon dock default ice fire"),
             entry(SettingsTab::Appearance, "Appearance", "Reduce transparency")
                 .description("Use a solid fill instead of the macOS frosted title bar and sidebar.")

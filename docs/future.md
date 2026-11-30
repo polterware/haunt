@@ -1,8 +1,8 @@
-# Polterware — future work
+# Haunt — future work
 
 Status: direction only. **Nothing in this file is implemented.** It is the only planning document in the repository. Shipped behavior is defined by the code, `AGENTS.md`, `polterware --help`, and `polterware format`. When an item ships, delete it from here.
 
-Category: **Project Context & Change Intelligence for AI Coding.** Polterware keeps the project state (what it is, what was decided, what is in progress, what was delivered) identical for any agent and any person, checked against the repositories.
+Category: **Project Context & Change Intelligence for AI Coding.** Haunt keeps the project state (what it is, what was decided, what is in progress, what was delivered) identical for any agent and any person, checked against the repositories.
 
 ## Constraints every item must respect
 
@@ -13,7 +13,7 @@ Category: **Project Context & Change Intelligence for AI Coding.** Polterware ke
 - People and agents share the same model, contracts, and audit semantics.
 - Drift is a finding, never an automatic overwrite.
 - Ops, Terminal-as-product, and Nodes stay removed.
-- The Polterware store (SQLite, later Cloud) is the source of truth. Repositories give evidence in and receive projections out.
+- The Haunt store (SQLite, later Cloud) is the source of truth. Repositories give evidence in and receive projections out.
 - AI asks, humans decide. Agents decide only what was explicitly delegated, and that is recorded.
 
 ## Explicitly not now
@@ -78,7 +78,7 @@ Optional later: bring-your-own LLM key enrichment (`inferred`, promoted by a hum
 - H4: selected context capsules reduce tokens or time without material loss of success.
 - H5: engineering packs reduce relevant defects in complex scenarios.
 
-Independent hypotheses; a win on H2 does not validate H3–H5, and more restriction may lower success (report the trade-off). Minimal design: four conditions (no Polterware, structured output, typed actions, typed actions plus contracts/states/verification), fixed snapshot, task, budget, and model per block, randomized order, repeated runs. Behavioral reproducibility `BR = 1 − D`, where `D` is the mean pairwise distance between normalized action traces; define the normalization and distance before observing results and validate against independent human judges. Report separately: task success, blocked proposals versus *executed* violations, files touched, dependencies added, external calls, tokens, latency, cost. Validate the product (interviews, real use) before widening the architecture.
+Independent hypotheses; a win on H2 does not validate H3–H5, and more restriction may lower success (report the trade-off). Minimal design: four conditions (no Haunt, structured output, typed actions, typed actions plus contracts/states/verification), fixed snapshot, task, budget, and model per block, randomized order, repeated runs. Behavioral reproducibility `BR = 1 − D`, where `D` is the mean pairwise distance between normalized action traces; define the normalization and distance before observing results and validate against independent human judges. Report separately: task success, blocked proposals versus *executed* violations, files touched, dependencies added, external calls, tokens, latency, cost. Validate the product (interviews, real use) before widening the architecture.
 
 ## GPUI Desktop
 
@@ -90,7 +90,7 @@ The Desktop (`app`) has the frame (with Switch project's popover, and the New pr
 
 ## Dispatch still open
 
-Polterware Dispatch lives in its own repository, [polterware/dispatch](https://github.com/polterware/dispatch). Polterware serves it through `DispatchHostService` and reads its runs through the Dispatch core; a card's runs and Activity's dispatch entries come from it. What is open on the Polterware side:
+Polterware Dispatch lives in its own repository, [polterware/dispatch](https://github.com/polterware/dispatch). Haunt serves it through `DispatchHostService` and reads its runs through the Dispatch core; a card's runs and Activity's dispatch entries come from it. What is open on the Haunt side:
 
 Still open:
 
@@ -104,7 +104,7 @@ Still open:
 
 ## Git and worktrees as the change ledger
 
-Direction: Git is the most reliable evidence of what changed, so Polterware reads it deeply and ties every change to the card, Rule, agent, and run that justified it. It is evidence and lifecycle, never a Git client.
+Direction: Git is the most reliable evidence of what changed, so Haunt reads it deeply and ties every change to the card, Rule, agent, and run that justified it. It is evidence and lifecycle, never a Git client.
 
 Starting point (shipped, narrow): the scan writes a `git:HEAD` row and up to 20 `git:commit` rows, each repository clone adds `git:<name>:HEAD`, `status` prints the branch, `delivered` checks that `HEAD` is on local `main`/`master`, and `handoff` compares `touched:` and `branch:` with the local diff (see Local item 1; end-to-end verification is still pending). Everything below is not implemented.
 
@@ -130,7 +130,7 @@ Drift with Git:
 Review and merge in one place:
 
 - A card in Verify shows the worktree diff, verify result, relevant Rules, and open Inbox items; approving records who approved and moves the card on.
-- Merge itself stays a Git operation (fast-forward or merge commit chosen per project); Polterware may run it for a local branch when the user confirms, and never pushes without explicit confirmation.
+- Merge itself stays a Git operation (fast-forward or merge commit chosen per project); Haunt may run it for a local branch when the user confirms, and never pushes without explicit confirmation.
 - Projection back to Git: commit trailers or notes linking commit to card and run, only if the user opts in.
 
 Boundaries:
@@ -145,7 +145,7 @@ Open: branch naming scheme and whether it is configurable; where worktrees live 
 
 ## Larger ideas not yet decided
 
-- **Behavioral runtime.** Project and task contracts, typed actions, and an execution state machine that mediates effects where an integration can. Enforcement is only possible where the agent host lets Polterware mediate; elsewhere it stays advisory.
+- **Behavioral runtime.** Project and task contracts, typed actions, and an execution state machine that mediates effects where an integration can. Enforcement is only possible where the agent host lets Haunt mediate; elsewhere it stays advisory.
 - **Engineering knowledge library.** Versioned sources, Rule statements, applicability conditions, and checks. No paper becomes policy automatically. Context capsules select Rule statements, gaps, and source paths under a token budget.
 - **Rule ownership.** Authority classes (human-only, delegated, agent-local), a delegation budget, and Rule Inbox routing. Humans choose architecture, method, and test strategy; active Rules and invariants bind the agent.
 - **Compact agent encodings.** The brief, the layered format, and the context hook ship; encodings such as TOON are untried and must beat plain text in `token_budget_test` before they replace it. Anti-ideas: dumping the architecture into the prompt, a vector store as truth.

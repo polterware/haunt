@@ -1,6 +1,6 @@
 [package]
 name = "polterware-gpui"
-description = "Polterware, the desktop app, in GPUI."
+description = "Haunt, the desktop app, in GPUI."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

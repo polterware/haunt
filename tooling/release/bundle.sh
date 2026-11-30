@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds an ad-hoc Polterware.app for macOS arm64 with its ZIP, DMG, and checksums, as
+# Builds an ad-hoc Haunt.app for macOS arm64 with its ZIP, DMG, and checksums, as
 # Dispatch's tooling/release/bundle.sh does. The bundle holds the GPUI app, the `polterware`
 # core in Resources, the app icon, and Sparkle. Signing is ad-hoc: no certificate,
 # entitlements, hardened runtime, or notarization. SOURCE_DATE_EPOCH (the last commit's time
@@ -16,7 +16,7 @@ VERSION="${RELEASE_VERSION:-$(sed -n '/^\[workspace.package\]/,/^\[/s/^version =
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo "Invalid release version: $VERSION" >&2; exit 1; }
 # shellcheck source=../updater/sparkle.env
 source "$ROOT/tooling/updater/sparkle.env"
-PRODUCT=Polterware
+PRODUCT=Haunt
 OUTPUT="$ROOT/target/release-bundle/$VERSION"
 APP="$OUTPUT/$PRODUCT.app"
 [[ ! -e "$OUTPUT" ]] || { echo "Release output already exists: $OUTPUT" >&2; exit 1; }

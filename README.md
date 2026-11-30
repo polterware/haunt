@@ -1,6 +1,6 @@
-# Polterware
+# Haunt
 
-Polterware is a local-first project context and change-intelligence tool for AI coding. It keeps one evidence-backed model of a software project (what it is, what was decided, what is in progress, what was delivered) so every coding agent and person starts from the same state, and each card shows the commits that did its work.
+Haunt is a local-first project context and change-intelligence tool for AI coding. It keeps one evidence-backed model of a software project (what it is, what was decided, what is in progress, what was delivered) so every coding agent and person starts from the same state, and each card shows the commits that did its work.
 
 ## Current product
 
@@ -15,7 +15,7 @@ A local SQLite-backed Desktop over a single Rust binary, `polterware`. The Deskt
 - **Project settings** — General, Danger zone
 - **App settings** — Agents (MCP server and clients, Agent setup, Hooks, AI skill) and App
 
-Agents talk to Polterware in the Polter format (markdown that writes Work cards, Structure nodes, and Rules) through the CLI or MCP (`polter.apply`, `polter.query`, `polter.format`, plus `doc.upsert`). Every write carries a summary and rationale and lands in one change history.
+Agents talk to Haunt in the Polter format (markdown that writes Work cards, Structure nodes, and Rules) through the CLI or MCP (`polter.apply`, `polter.query`, `polter.format`, plus `doc.upsert`). Every write carries a summary and rationale and lands in one change history.
 
 One local core process (`polterware serve`) per database is the only process that opens SQLite. The Desktop, the CLI, and the MCP bridge attach to it or start it; the Desktop reads and writes only through the core, over Connect-JSON. Provider credentials stay in the OS or CLI credential store and are never persisted in SQLite.
 
@@ -37,7 +37,7 @@ Run `polterware --help` for every command.
 
 ## Install
 
-Polterware ships as alpha builds for macOS on Apple Silicon. Install, or update an installed copy, with:
+Haunt ships as alpha builds for macOS on Apple Silicon. Install, or update an installed copy, with:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/polterware/polterware/main/scripts/install-desktop.sh | bash
@@ -75,15 +75,15 @@ git diff --check
 
 ## Desktop releases
 
-`bash tooling/release/bundle.sh` builds an ad-hoc signed macOS arm64 `Polterware.app` with the core, the icon, and Sparkle, plus its DMG, ZIP, and `SHA256SUMS`, under `target/release-bundle/<version>` (the workspace version in `Cargo.toml`). There is no release workflow: releases are built and published by hand. Builds are not notarized, so macOS asks for confirmation on first open.
+`bash tooling/release/bundle.sh` builds an ad-hoc signed macOS arm64 `Haunt.app` with the core, the icon, and Sparkle, plus its DMG, ZIP, and `SHA256SUMS`, under `target/release-bundle/<version>` (the workspace version in `Cargo.toml`). There is no release workflow: releases are built and published by hand. Builds are not notarized, so macOS asks for confirmation on first open.
 
 ## Ecosystem
 
-Polterware is both the umbrella and the main app, with [Polterware Dispatch](https://github.com/polterware/dispatch), [Vitals](https://github.com/polterware/vitals), and other tools that integrate with each other, each in its own repository, on the shared GPUI library [polterware/ui](https://github.com/polterware/ui). What qualifies, and what stays a personal project, is in [docs/ecosystem.md](docs/ecosystem.md).
+Polterware is the umbrella, and Haunt is its main app, with [Polterware Dispatch](https://github.com/polterware/dispatch), [Vitals](https://github.com/polterware/vitals), and other tools that integrate with each other, each in its own repository, on the shared GPUI library [polterware/ui](https://github.com/polterware/ui). What qualifies, and what stays a personal project, is in [docs/ecosystem.md](docs/ecosystem.md).
 
 ## Open source and Cloud
 
-This repository is the public product: Desktop, local runtime, and contracts. Polterware Cloud is a separate managed service on a private control plane and is not implemented here. The public website and future Web App live in `polterware-web`.
+This repository is the public Haunt app: Desktop, local runtime, and contracts. Polterware Cloud is a separate managed service on a private control plane and is not implemented here. The public website and future Web App live in `polterware-web`.
 
 ## Contributing and security
 

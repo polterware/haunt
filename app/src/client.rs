@@ -166,16 +166,20 @@ mod binary_tests {
         );
         assert_eq!(
             paths[0],
+            Path::new("/tmp/Haunt.app/Contents/Resources/haunt")
+        );
+        assert_eq!(
+            paths[1],
             Path::new("/tmp/Haunt.app/Contents/Resources/polterware")
         );
-        assert_eq!(paths[1], Path::new("/custom/core"));
+        assert_eq!(paths[2], Path::new("/custom/core"));
         assert_eq!(
             cli_candidates(Some(Path::new("/tmp/core")), None)[0],
-            Path::new("/Applications/Haunt.app/Contents/Resources/polterware")
+            Path::new("/Applications/Haunt.app/Contents/Resources/haunt")
         );
         assert_eq!(
             cli_candidates(Some(Path::new("/tmp/core")), None)[1],
-            Path::new("/Applications/Polterware.app/Contents/Resources/polterware")
+            Path::new("/Applications/Polterware.app/Contents/Resources/haunt")
         );
     }
 }

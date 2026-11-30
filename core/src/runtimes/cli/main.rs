@@ -35,7 +35,7 @@ pub fn main() -> i32 {
             eprintln!("automatic CLI link: missing app executable");
             return 1;
         };
-        if std::env::var_os("POLTERWARE_BIN").is_none() {
+        if crate::platform::env::var_os("POLTERWARE_BIN").is_none() {
             let result = (|| {
                 let home = crate::providers::agentsetup::home_dir()?;
                 let binary = crate::providers::agentsetup::command_binary()?;

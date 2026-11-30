@@ -345,6 +345,7 @@ fn cursor_add(core: &str, db_path: &str) -> Result<()> {
         return Err(Error("Cursor is not installed".to_string()));
     };
     let (root, mut servers) = read_cursor_config(&path)?;
+    servers.remove("polterware");
     let entry = serde_json::to_value(CursorServer {
         command: core.to_string(),
         args: mcp_args(db_path),

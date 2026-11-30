@@ -3,9 +3,9 @@
 //! It starts `polterware serve` the way the app's Start the core does, reads the projects
 //! and each one's Inbox, and finds the same core again. The core exits on its own when idle.
 
-use polterware_gpui::client;
-use polterware_gpui::contracts::{ListInboxRequest, ListProjectsRequest, WatchChangesRequest};
-use polterware_gpui::prefs::Idle;
+use haunt_gpui::client;
+use haunt_gpui::contracts::{ListInboxRequest, ListProjectsRequest, WatchChangesRequest};
+use haunt_gpui::prefs::Idle;
 
 #[test]
 fn starts_and_reads_a_core() {

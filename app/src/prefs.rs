@@ -21,7 +21,7 @@ const SHORTCUT_FILE: &str = "shortcut-preferences.json";
 /// The Electron Desktop's user data: `POLTERWARE_USER_DATA`, else
 /// `~/Library/Application Support/polterware`.
 pub fn user_data_dir() -> PathBuf {
-    if let Some(path) = std::env::var_os("POLTERWARE_USER_DATA").filter(|path| !path.is_empty()) {
+    if let Some(path) = haunt_core::platform::env::var_os("POLTERWARE_USER_DATA").filter(|path| !path.is_empty()) {
         return PathBuf::from(path);
     }
     std::env::var_os("HOME")

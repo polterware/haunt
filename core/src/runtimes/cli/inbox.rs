@@ -36,7 +36,7 @@ pub fn run_inbox(db: &str, args: &[String]) -> CliResult {
     let c = dial(db)?;
     let project = resolve_project(&c, f.string_value("project"))?
         .ok_or_else(|| CliError::message("no project found"))?;
-    let env = std::env::var("POLTERWARE_AGENT_LABEL").unwrap_or_default();
+    let env = crate::platform::env::var("POLTERWARE_AGENT_LABEL").unwrap_or_default();
     let label = f.string_value("agent").trim();
     let label = if label.is_empty() { env.trim() } else { label };
     let r: local_v1::ResolveInboxItemResponse = c.unary(

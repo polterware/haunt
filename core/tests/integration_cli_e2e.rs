@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 #[test]
 fn agentsetup_auto_link_cli_exit_status() {
-    let binary = env!("CARGO_BIN_EXE_polterware");
+    let binary = env!("CARGO_BIN_EXE_haunt");
     let run = |args: &[&str], home: bool, override_bin: bool| {
         let mut cmd = Command::new(binary);
         cmd.args(args).env_remove("POLTERWARE_BIN");
@@ -46,7 +46,7 @@ impl CliHarness {
     }
 
     fn command(&self, args: &[&str]) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_polterware"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_haunt"));
         command
             .arg("-db")
             .arg(&self.db)

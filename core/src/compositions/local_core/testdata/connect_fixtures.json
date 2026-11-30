@@ -97,7 +97,7 @@
       "accept_post": "",
       "allow": "",
       "body": "{}",
-      "response": "{\"projects\": [{\"id\": \"proj-polterware\", \"name\": \"Polterware\", \"createdAt\": \"<masked>\", \"updatedAt\": \"<masked>\", \"status\": \"active\"}, {\"id\": \"proj-empty\", \"name\": \"Empty project\", \"createdAt\": \"<masked>\", \"updatedAt\": \"<masked>\", \"status\": \"active\"}]}"
+      "response": "{\"projects\": [{\"id\": \"proj-polterware\", \"name\": \"Haunt\", \"createdAt\": \"<masked>\", \"updatedAt\": \"<masked>\", \"status\": \"active\"}, {\"id\": \"proj-empty\", \"name\": \"Empty project\", \"createdAt\": \"<masked>\", \"updatedAt\": \"<masked>\", \"status\": \"active\"}]}"
     },
     {
       "name": "a project needs a message",

@@ -68,7 +68,7 @@ fn build_setup(core: &Core, project_id: &str) -> Result<local_v1::AgentSetup, Co
     let agents = agentsetup::inspect_agents(&root);
     Ok(local_v1::AgentSetup {
         hooks,
-        polterware_path: setup.doctor.polterware_path,
+        polterware_path: setup.doctor.haunt_path,
         claude_path: setup.doctor.claude_path,
         plugin_installed: setup.doctor.plugin.installed,
         plugin_enabled: setup.doctor.plugin.enabled,

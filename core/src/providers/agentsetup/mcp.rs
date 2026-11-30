@@ -87,6 +87,10 @@ pub fn mcp_clients() -> Vec<McpClient> {
                 cli_status("claude", &["mcp", "get", MCP_SERVER_NAME], core, db_path)
             }),
             add: Box::new(|core, db_path| {
+                let _ = run_client_cli(
+                    "claude",
+                    &["mcp", "remove", "--scope", "user", "polterware"],
+                );
                 let mut args = vec![
                     "mcp".to_string(),
                     "add".to_string(),
@@ -119,6 +123,7 @@ pub fn mcp_clients() -> Vec<McpClient> {
                 cli_status("codex", &["mcp", "get", MCP_SERVER_NAME], core, db_path)
             }),
             add: Box::new(|core, db_path| {
+                let _ = run_client_cli("codex", &["mcp", "remove", "polterware"]);
                 let mut args = vec![
                     "mcp".to_string(),
                     "add".to_string(),

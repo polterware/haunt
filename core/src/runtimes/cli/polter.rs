@@ -30,7 +30,7 @@ pub(super) fn project(c: &coreclient::Clients, id: &str) -> Result<String, CliEr
         .id)
 }
 pub(super) fn env(name: &str) -> String {
-    std::env::var(name).unwrap_or_default()
+    crate::platform::env::var(name).unwrap_or_default()
 }
 pub(super) fn label() -> String {
     env("POLTERWARE_AGENT_LABEL")

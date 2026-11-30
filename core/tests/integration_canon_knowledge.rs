@@ -1,5 +1,5 @@
-use polterware_core::domains::context;
-use polterware_core::providers::{demoseed, sqlite::Store};
+use haunt_core::domains::context;
+use haunt_core::providers::{demoseed, sqlite::Store};
 
 #[test]
 fn test_canon_knowledge_search_and_context() {

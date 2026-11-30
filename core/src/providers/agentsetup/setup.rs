@@ -150,7 +150,7 @@ pub fn claude_skill_dir(home: &Path) -> PathBuf {
 
 /// Where the `polterware` command is linked: `~/.local/bin/polterware`.
 pub fn cli_path(home: &Path) -> PathBuf {
-    home.join(".local").join("bin").join("polterware")
+    home.join(".local").join("bin").join("haunt")
 }
 
 /// Resolves the `polterware` binary that `link_cli` and session hooks point at:
@@ -169,17 +169,26 @@ pub fn command_binary() -> Result<PathBuf> {
         .filter(|d| d.ends_with("Contents/MacOS"))
         .and_then(Path::parent)
     {
-        let bundled = contents.join("Resources").join("polterware");
-        if bundled.is_file() {
-            return Ok(fs::canonicalize(&bundled).unwrap_or(bundled));
+        for name in ["haunt", "polterware"] {
+            let bundled = contents.join("Resources").join(name);
+            if bundled.is_file() {
+                return Ok(fs::canonicalize(&bundled).unwrap_or(bundled));
+            }
         }
     }
-    if exe.file_name().and_then(|n| n.to_str()) == Some("polterware") {
+    if matches!(exe.file_name().and_then(|n| n.to_str()), Some("haunt" | "polterware")) {
         return Ok(exe);
     }
-    let app_bundled = PathBuf::from("/Applications/Haunt.app/Contents/Resources/polterware");
-    if app_bundled.is_file() {
-        return Ok(app_bundled);
+    for path in [
+        "/Applications/Haunt.app/Contents/Resources/haunt",
+        "/Applications/Haunt.app/Contents/Resources/polterware",
+        "/Applications/Polterware.app/Contents/Resources/haunt",
+        "/Applications/Polterware.app/Contents/Resources/polterware",
+    ] {
+        let app_bundled = PathBuf::from(path);
+        if app_bundled.is_file() {
+            return Ok(app_bundled);
+        }
     }
     Ok(exe)
 }
@@ -779,7 +788,7 @@ pub fn is_hook_command(cmd: &str) -> bool {
     };
     matches!(
         go_base(bin.trim_end_matches('\'')),
-        "polterware" | "polterware-gpui"
+        "haunt" | "polterware" | "haunt-gpui"
     )
 }
 
@@ -1101,7 +1110,7 @@ mod tests {
         let lock = lock_env();
         let home = tempfile::tempdir().expect("temp home");
         let bin = tempfile::tempdir().expect("temp bin");
-        let binary = bin.path().join("polterware");
+        let binary = bin.path().join("haunt");
         fs::write(&binary, "new").expect("write binary");
         fs::set_permissions(&binary, fs::Permissions::from_mode(0o755)).expect("chmod binary");
         let claude = bin.path().join("claude");

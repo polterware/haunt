@@ -53,7 +53,7 @@ fn run_serve_with_db_check_interval(
     flags.string_flag("listen", "127.0.0.1:0", "loopback listen address");
     flags.string_flag(
         "token",
-        &std::env::var("POLTERWARE_SESSION_TOKEN").unwrap_or_default(),
+        &crate::platform::env::var("POLTERWARE_SESSION_TOKEN").unwrap_or_default(),
         "session bearer token (default: minted)",
     );
     flags.duration_flag(
@@ -187,7 +187,7 @@ fn run_serve_with_db_check_interval(
 
 /// The `--idle` default: `POLTERWARE_CORE_IDLE` when it parses, else zero.
 pub fn idle_from_env() -> i64 {
-    match std::env::var("POLTERWARE_CORE_IDLE") {
+    match crate::platform::env::var("POLTERWARE_CORE_IDLE") {
         Ok(value) if !value.is_empty() => {
             super::flags::parse_go_duration(&value).unwrap_or(DEFAULT_IDLE)
         }

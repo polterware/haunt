@@ -1,5 +1,6 @@
 pub mod coreclient;
 pub mod db;
+pub mod env;
 pub mod errors;
 pub mod events;
 pub mod ids;

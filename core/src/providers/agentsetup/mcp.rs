@@ -11,7 +11,7 @@ use super::command::{Failure, home_dir, look_path, run};
 use super::{Error, Result};
 
 /// The entry each client keeps for Polterware.
-pub const MCP_SERVER_NAME: &str = "polterware";
+pub const MCP_SERVER_NAME: &str = "haunt";
 
 /// How a client stands with the polterware entry.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
@@ -87,6 +87,10 @@ pub fn mcp_clients() -> Vec<McpClient> {
                 cli_status("claude", &["mcp", "get", MCP_SERVER_NAME], core, db_path)
             }),
             add: Box::new(|core, db_path| {
+                let _ = run_client_cli(
+                    "claude",
+                    &["mcp", "remove", "--scope", "user", "polterware"],
+                );
                 let mut args = vec![
                     "mcp".to_string(),
                     "add".to_string(),
@@ -119,6 +123,7 @@ pub fn mcp_clients() -> Vec<McpClient> {
                 cli_status("codex", &["mcp", "get", MCP_SERVER_NAME], core, db_path)
             }),
             add: Box::new(|core, db_path| {
+                let _ = run_client_cli("codex", &["mcp", "remove", "polterware"]);
                 let mut args = vec![
                     "mcp".to_string(),
                     "add".to_string(),
@@ -345,6 +350,7 @@ fn cursor_add(core: &str, db_path: &str) -> Result<()> {
         return Err(Error("Cursor is not installed".to_string()));
     };
     let (root, mut servers) = read_cursor_config(&path)?;
+    servers.remove("polterware");
     let entry = serde_json::to_value(CursorServer {
         command: core.to_string(),
         args: mcp_args(db_path),

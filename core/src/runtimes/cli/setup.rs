@@ -216,10 +216,10 @@ fn setup_doctor_text(db_dir: &str, hooks: &[local_v1::HookSwitch]) -> String {
         lines.push(format!("{}  {text}\n", if ok { "ok" } else { "!!" }));
     };
     line(
-        !report.polterware_path.is_empty(),
+        !report.haunt_path.is_empty(),
         format!(
             "polterware on PATH{}",
-            suffix(&report.polterware_path, "hooks skip themselves without it")
+            suffix(&report.haunt_path, "hooks skip themselves without it")
         ),
     );
     line(

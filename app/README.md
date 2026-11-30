@@ -7,9 +7,9 @@ It finds the core that owns the database through `<db dir>/run/core.json` and re
 ## Run
 
 ```bash
-cargo build -p polterware-core --bin polterware
+cargo build -p haunt-core --bin polterware
 mkdir -p dist && cp target/debug/polterware dist/polterware
-cargo run -p polterware-gpui
+cargo run -p haunt-gpui
 ```
 
 At startup and when App icon changes in Appearance, `polterware_ui::window::app_icon::apply` sets the selected variant (`default`, `ice`, or `fire`) from `resources/polterware-icon.png`, `resources/polterware-ice-icon.png`, or `resources/polterware-fire-icon.png` (1024px macOS-grid renders of `resources/polterware*.icon`); when `default` is selected, a bundle clears any override back to its compiled `polterware.icon`, while an unbundled build shows `resources/polterware-icon.png`.
@@ -20,7 +20,7 @@ At startup and when App icon changes in Appearance, `polterware_ui::window::app_
 cargo fmt --check
 cargo clippy --all-targets
 cargo test
-POLTERWARE_TEST_BIN=../dist/polterware cargo test -p polterware-gpui --test live_core
+POLTERWARE_TEST_BIN=../dist/polterware cargo test -p haunt-gpui --test live_core
 ```
 
 `POLTERWARE_GPUI_SHOTS=<dir>` runs a tour that captures every screen to PNG and quits. Point `POLTERWARE_DB` at a scratch database to run it. `POLTERWARE_BENCH=<file>` makes the app append `projects-ready` when the Projects screen first shows rows.

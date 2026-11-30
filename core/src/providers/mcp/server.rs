@@ -16,7 +16,7 @@ use super::wire;
 use super::{Error, Result};
 
 /// The MCP server's name in `initialize`.
-pub const SERVER_NAME: &str = "polterware-mcp";
+pub const SERVER_NAME: &str = "haunt-mcp";
 
 /// The MCP server's version in `initialize`.
 pub const SERVER_VERSION: &str = "0.6.0";

@@ -1,6 +1,6 @@
 fn main() {
     std::thread::spawn(|| {
-        if std::env::var_os("POLTERWARE_BIN").is_some() {
+        if haunt_core::platform::env::var_os("POLTERWARE_BIN").is_some() {
             return;
         }
         let exe = match std::env::current_exe() {
@@ -28,5 +28,5 @@ fn main() {
             _ => {}
         }
     });
-    polterware_gpui::run();
+    haunt_gpui::run();
 }

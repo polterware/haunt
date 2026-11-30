@@ -2611,6 +2611,49 @@ dependencies = [
 ]
 
 [[package]]
+name = "haunt-core"
+version = "0.1.1"
+dependencies = [
+ "anyhow",
+ "axum",
+ "base64 0.22.1",
+ "futures-util",
+ "hex",
+ "polterware-mermaid",
+ "pretty_assertions",
+ "rand 0.9.5",
+ "regex",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha1",
+ "sha2 0.10.9",
+ "tempfile",
+ "thiserror 2.0.21",
+ "time",
+ "tokio",
+ "tokio-stream",
+ "unicode-normalization",
+ "ureq 3.5.1",
+ "uuid",
+]
+
+[[package]]
+name = "haunt-gpui"
+version = "0.1.1"
+dependencies = [
+ "gpui",
+ "haunt-core",
+ "libc",
+ "objc",
+ "polterware-mermaid",
+ "polterware-ui",
+ "serde",
+ "serde_json",
+ "ureq 2.12.1",
+]
+
+[[package]]
 name = "heck"
 version = "0.4.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4128,48 +4171,6 @@ name = "polterware-assets"
 version = "0.1.0"
 dependencies = [
  "gpui",
-]
-
-[[package]]
-name = "polterware-core"
-version = "0.1.1"
-dependencies = [
- "anyhow",
- "axum",
- "base64 0.22.1",
- "futures-util",
- "hex",
- "polterware-mermaid",
- "pretty_assertions",
- "rand 0.9.5",
- "regex",
- "rusqlite",
- "serde",
- "serde_json",
- "sha1",
- "sha2 0.10.9",
- "tempfile",
- "thiserror 2.0.21",
- "time",
- "tokio",
- "tokio-stream",
- "unicode-normalization",
- "ureq 3.5.1",
- "uuid",
-]
-
-[[package]]
-name = "polterware-gpui"
-version = "0.1.1"
-dependencies = [
- "gpui",
- "libc",
- "objc",
- "polterware-mermaid",
- "polterware-ui",
- "serde",
- "serde_json",
- "ureq 2.12.1",
 ]
 
 [[package]]

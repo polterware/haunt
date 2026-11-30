@@ -56,7 +56,7 @@ struct CoreFile {
 /// The database every Polterware client shares: `POLTERWARE_DB`, else
 /// `~/Library/Application Support/polterware/local.db`, the Desktop's.
 pub fn database_path() -> PathBuf {
-    if let Some(path) = std::env::var_os("POLTERWARE_DB").filter(|path| !path.is_empty()) {
+    if let Some(path) = haunt_core::platform::env::var_os("POLTERWARE_DB").filter(|path| !path.is_empty()) {
         return PathBuf::from(path);
     }
     let home = std::env::var_os("HOME")
@@ -72,8 +72,8 @@ fn run_dir(db: &Path) -> PathBuf {
 /// The core that owns `db`. `POLTERWARE_CORE_ENDPOINT` and `POLTERWARE_CORE_TOKEN` name one
 /// directly, as they do for the Electron Desktop.
 pub fn discover(db: &Path) -> Result<Core, CoreError> {
-    let endpoint = std::env::var("POLTERWARE_CORE_ENDPOINT").unwrap_or_default();
-    let token = std::env::var("POLTERWARE_CORE_TOKEN").unwrap_or_default();
+    let endpoint = haunt_core::platform::env::var("POLTERWARE_CORE_ENDPOINT").unwrap_or_default();
+    let token = haunt_core::platform::env::var("POLTERWARE_CORE_TOKEN").unwrap_or_default();
     if !endpoint.trim().is_empty() && !token.trim().is_empty() {
         return loopback(endpoint.trim(), token.trim());
     }
@@ -124,7 +124,7 @@ pub(crate) fn pid_alive(pid: i32) -> bool {
 pub fn cli_binary() -> Option<PathBuf> {
     cli_candidates(
         std::env::current_exe().ok().as_deref(),
-        std::env::var_os("POLTERWARE_BIN"),
+        haunt_core::platform::env::var_os("POLTERWARE_BIN"),
     )
     .into_iter()
     .find(|path| path.is_file())
@@ -136,17 +136,21 @@ fn cli_candidates(
 ) -> Vec<PathBuf> {
     let mut candidates = Vec::new();
     if let Some(resources) = executable.and_then(crate::updater::bundle_resources) {
+        candidates.push(resources.join("haunt"));
         candidates.push(resources.join("polterware"));
     }
     if let Some(path) = override_path.filter(|path| !path.is_empty()) {
         candidates.push(PathBuf::from(path));
     }
     candidates.push(PathBuf::from(
-        "/Applications/Haunt.app/Contents/Resources/polterware",
+        "/Applications/Haunt.app/Contents/Resources/haunt",
     ));
     candidates.push(PathBuf::from(
-        "/Applications/Polterware.app/Contents/Resources/polterware",
+        "/Applications/Polterware.app/Contents/Resources/haunt",
     ));
+    candidates.push(PathBuf::from("/Applications/Haunt.app/Contents/Resources/polterware"));
+    candidates.push(PathBuf::from("/Applications/Polterware.app/Contents/Resources/polterware"));
+    candidates.push(Path::new(env!("CARGO_MANIFEST_DIR")).join("../dist/haunt"));
     candidates.push(Path::new(env!("CARGO_MANIFEST_DIR")).join("../dist/polterware"));
     candidates
 }
@@ -162,16 +166,20 @@ mod binary_tests {
         );
         assert_eq!(
             paths[0],
+            Path::new("/tmp/Haunt.app/Contents/Resources/haunt")
+        );
+        assert_eq!(
+            paths[1],
             Path::new("/tmp/Haunt.app/Contents/Resources/polterware")
         );
-        assert_eq!(paths[1], Path::new("/custom/core"));
+        assert_eq!(paths[2], Path::new("/custom/core"));
         assert_eq!(
             cli_candidates(Some(Path::new("/tmp/core")), None)[0],
-            Path::new("/Applications/Haunt.app/Contents/Resources/polterware")
+            Path::new("/Applications/Haunt.app/Contents/Resources/haunt")
         );
         assert_eq!(
             cli_candidates(Some(Path::new("/tmp/core")), None)[1],
-            Path::new("/Applications/Polterware.app/Contents/Resources/polterware")
+            Path::new("/Applications/Polterware.app/Contents/Resources/haunt")
         );
     }
 }

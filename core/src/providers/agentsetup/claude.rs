@@ -21,7 +21,7 @@ pub struct PluginState {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Report {
     /// Absolute path of `polterware` on PATH, "" when missing.
-    pub polterware_path: String,
+    pub haunt_path: String,
     /// Absolute path of `claude`, "" when missing.
     pub claude_path: String,
     pub plugin: PluginState,
@@ -45,7 +45,9 @@ pub fn doctor(db_dir: &str) -> Report {
         marketplace: marketplace_dir(db_dir).display().to_string(),
         ..Report::default()
     };
-    report.polterware_path = look_path("polterware").unwrap_or_default();
+    report.haunt_path = look_path("haunt")
+        .or_else(|| look_path("polterware"))
+        .unwrap_or_default();
     report.claude_path = look_path("claude").unwrap_or_default();
     if report.claude_path.is_empty() {
         return report;

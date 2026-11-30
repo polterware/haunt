@@ -42,7 +42,7 @@ use crate::views::titlebar::TitlebarParts;
 use crate::views::{sidebar, titlebar};
 
 actions!(
-    polterware_gpui,
+    haunt_gpui,
     [
         Quit,
         CheckForUpdates,

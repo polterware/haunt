@@ -1,4 +1,4 @@
-use polterware_core::local_v1::Project;
+use haunt_core::local_v1::Project;
 
 #[test]
 fn test_project_has_a_name() {

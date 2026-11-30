@@ -65,11 +65,11 @@ const INBOX_ACTIONS: [(&str, &str); 2] =
     [("02-inbox-decide", "decide"), ("02-inbox-later", "defer")];
 
 pub fn shots_dir() -> Option<PathBuf> {
-    std::env::var_os("POLTERWARE_GPUI_SHOTS").map(PathBuf::from)
+    haunt_core::platform::env::var_os("POLTERWARE_GPUI_SHOTS").map(PathBuf::from)
 }
 
 pub fn bench_file() -> Option<PathBuf> {
-    std::env::var_os("POLTERWARE_BENCH")
+    haunt_core::platform::env::var_os("POLTERWARE_BENCH")
         .filter(|path| !path.is_empty())
         .map(PathBuf::from)
 }
@@ -984,7 +984,7 @@ async fn shot(cx: &mut AsyncWindowContext, dir: &Path, name: &str) {
     let path = dir.join(format!("{name}.png"));
     let _ = cx.update(|window, _| {
         // `screencapture -l`, as the Electron tour captures, when the run asks for it.
-        if std::env::var_os("POLTERWARE_GPUI_SCREENCAPTURE").is_some()
+        if haunt_core::platform::env::var_os("POLTERWARE_GPUI_SCREENCAPTURE").is_some()
             && let Some(id) = polterware_ui::window::capture::window_number(window)
         {
             let status = std::process::Command::new("screencapture")

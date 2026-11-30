@@ -58,8 +58,8 @@ pub fn run_feature(db: &str, args: &[String]) -> CliResult {
     let c = dial(db)?;
     let project = resolve_project(&c, f.string_value("project"))?
         .ok_or_else(|| CliError::message("no project found"))?;
-    let session_id = std::env::var("POLTERWARE_SESSION").unwrap_or_default();
-    let session_label = std::env::var("POLTERWARE_AGENT_LABEL").unwrap_or_default();
+    let session_id = crate::platform::env::var("POLTERWARE_SESSION").unwrap_or_default();
+    let session_label = crate::platform::env::var("POLTERWARE_AGENT_LABEL").unwrap_or_default();
     let mut slug = f.rest()[0].trim().to_owned();
     let mut step = action;
     if action == "confirm" {

@@ -4,4 +4,4 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 cargo fmt --check
 cargo clippy --all-targets
-cargo test -p polterware-core
+cargo test -p haunt-core

@@ -1,5 +1,5 @@
 [package]
-name = "polterware-gpui"
+name = "haunt-gpui"
 description = "Haunt, the desktop app, in GPUI."
 version.workspace = true
 edition.workspace = true
@@ -8,10 +8,11 @@ repository.workspace = true
 publish = false
 
 [[bin]]
-name = "polterware-gpui"
+name = "haunt-gpui"
 path = "src/main.rs"
 
 [dependencies]
+haunt-core = { path = "../core" }
 gpui = { version = "0.2.2", default-features = false, features = ["runtime_shaders", "font-kit"] }
 # A sibling checkout replaces it through the workspace's .cargo/config.toml [patch].
 polterware-ui = { git = "https://github.com/polterware/ui" }

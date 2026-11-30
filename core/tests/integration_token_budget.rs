@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
 use std::io::Cursor;
 
-use polterware_core::domains::{canvas, context};
-use polterware_core::providers::{mcp, seed, sqlite::Store};
+use haunt_core::domains::{canvas, context};
+use haunt_core::providers::{mcp, seed, sqlite::Store};
 use serde_json::{Value, json};
 
 // These ceilings ratchet the text an agent receives from the seeded project.

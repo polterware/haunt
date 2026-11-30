@@ -37,7 +37,11 @@ pub(crate) fn env_value(key: &'static str) -> Option<String> {
     if let Some(value) = overrides::get(key) {
         return Some(value);
     }
-    std::env::var(key).ok()
+    if key.starts_with("POLTERWARE_") {
+        crate::platform::env::var(key).ok()
+    } else {
+        std::env::var(key).ok()
+    }
 }
 
 /// Runs `binary` with `args`, merging stdout and stderr the way

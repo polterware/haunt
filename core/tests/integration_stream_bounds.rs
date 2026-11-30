@@ -1,4 +1,4 @@
-use polterware_core::domains::logs;
+use haunt_core::domains::logs;
 
 #[test]
 fn test_stream_bounds() {

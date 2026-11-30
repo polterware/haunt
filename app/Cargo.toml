@@ -1,5 +1,5 @@
 [package]
-name = "polterware-gpui"
+name = "haunt-gpui"
 description = "Haunt, the desktop app, in GPUI."
 version.workspace = true
 edition.workspace = true
@@ -8,7 +8,7 @@ repository.workspace = true
 publish = false
 
 [[bin]]
-name = "polterware-gpui"
+name = "haunt-gpui"
 path = "src/main.rs"
 
 [dependencies]

@@ -1,4 +1,4 @@
-use polterware_core::providers::{demoseed, sqlite::Store};
+use haunt_core::providers::{demoseed, sqlite::Store};
 
 #[test]
 fn test_no_legacy_conf_required() {

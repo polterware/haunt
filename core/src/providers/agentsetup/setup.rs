@@ -779,7 +779,7 @@ pub fn is_hook_command(cmd: &str) -> bool {
     };
     matches!(
         go_base(bin.trim_end_matches('\'')),
-        "polterware" | "polterware-gpui"
+        "polterware" | "haunt-gpui"
     )
 }
 

@@ -11,7 +11,7 @@ use super::command::{Failure, home_dir, look_path, run};
 use super::{Error, Result};
 
 /// The entry each client keeps for Polterware.
-pub const MCP_SERVER_NAME: &str = "polterware";
+pub const MCP_SERVER_NAME: &str = "haunt";
 
 /// How a client stands with the polterware entry.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]

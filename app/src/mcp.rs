@@ -63,7 +63,7 @@ struct Launch {
     display: String,
 }
 
-/// This checkout's root, where `cargo run -p polterware-core --bin polterware` builds the CLI.
+/// This checkout's root, where `cargo run -p haunt-core --bin polterware` builds the CLI.
 fn repository_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
@@ -87,9 +87,9 @@ fn launch(db: &Path) -> Launch {
                 "run".into(),
                 "-q".into(),
                 "-p".into(),
-                "polterware-core".into(),
+                "haunt-core".into(),
                 "--bin".into(),
-                "polterware".into(),
+                "haunt".into(),
                 "--".into(),
                 "-db".into(),
                 db_text,
@@ -97,7 +97,7 @@ fn launch(db: &Path) -> Launch {
             ],
             cwd: Some(repository_root()),
             display: format!(
-                "cargo run -q -p polterware-core --bin polterware -- -db {quoted} mcp"
+                "cargo run -q -p haunt-core --bin polterware -- -db {quoted} mcp"
             ),
         },
     }
@@ -113,11 +113,11 @@ fn cursor_config(db: &Path) -> String {
         }),
         None => serde_json::json!({
             "command": "cargo",
-            "args": ["run", "-q", "-p", "polterware-core", "--bin", "polterware", "--", "-db", db, "mcp"],
+            "args": ["run", "-q", "-p", "haunt-core", "--bin", "haunt", "--", "-db", db, "mcp"],
             "cwd": repository_root().display().to_string(),
         }),
     };
-    let config = serde_json::json!({ "mcpServers": { "polterware": server } });
+    let config = serde_json::json!({ "mcpServers": { "haunt": server } });
     format!(
         "{}\n",
         serde_json::to_string_pretty(&config).unwrap_or_default()
@@ -282,7 +282,7 @@ mod tests {
     fn the_cursor_config_names_the_database() {
         let config = cursor_config(Path::new("/tmp/a b/local.db"));
         let parsed: serde_json::Value = serde_json::from_str(&config).unwrap();
-        let args = &parsed["mcpServers"]["polterware"]["args"];
+        let args = &parsed["mcpServers"]["haunt"]["args"];
         assert!(
             args.as_array()
                 .unwrap()

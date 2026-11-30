@@ -58,7 +58,7 @@ Run the same command again to update.
 The root is a Cargo workspace (`app`, `core`, `tooling/gen-contracts`).
 
 ```bash
-cargo run -p polterware-gpui      # the Desktop (or ./scripts/dev.sh)
+cargo run -p haunt-gpui      # the Desktop (or ./scripts/dev.sh)
 ./scripts/dev.sh --core-only      # the local core alone
 bash tooling/generate.sh          # regenerate Rust contracts from schemas/
 ```

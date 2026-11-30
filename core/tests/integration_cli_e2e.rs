@@ -4,7 +4,7 @@ use std::sync::mpsc::{self, Receiver};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use polterware_core::platform::coreclient;
+use haunt_core::platform::coreclient;
 use serde_json::{Value, json};
 
 #[test]

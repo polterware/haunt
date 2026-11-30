@@ -1,4 +1,4 @@
-use polterware_core::local_v1::KnowledgeItem;
+use haunt_core::local_v1::KnowledgeItem;
 
 #[test]
 fn test_knowledge_supports_docs_and_runbooks() {

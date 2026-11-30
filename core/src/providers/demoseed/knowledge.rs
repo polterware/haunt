@@ -134,8 +134,8 @@ fn seed_rules(store: &Store) -> sqlite::Result<()> {
     let rules = [
         RuleSpec {
             id: "decision-sqlite-local",
-            statement: "Persist project truth in a local SQLite database owned by polterware-core.",
-            why: "## Status\n\nAccepted\n\n## Context\n\nThe desktop needs durable local project state without a hosted account directory.\n\n## Rule\n\nPersist project truth in a local SQLite database owned by polterware-core.\n\n## Consequences\n\n- Desktop remains useful offline.\n- Cloud sync is optional later and must not replace local ownership.",
+            statement: "Persist project truth in a local SQLite database owned by haunt-core.",
+            why: "## Status\n\nAccepted\n\n## Context\n\nThe desktop needs durable local project state without a hosted account directory.\n\n## Rule\n\nPersist project truth in a local SQLite database owned by haunt-core.\n\n## Consequences\n\n- Desktop remains useful offline.\n- Cloud sync is optional later and must not replace local ownership.",
             status: "active",
         },
         RuleSpec {

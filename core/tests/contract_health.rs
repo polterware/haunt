@@ -1,4 +1,4 @@
-use polterware_core::local_v1::CheckResponse;
+use haunt_core::local_v1::CheckResponse;
 
 #[test]
 fn test_health_types() {

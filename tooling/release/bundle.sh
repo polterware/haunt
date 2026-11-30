@@ -22,7 +22,7 @@ APP="$OUTPUT/$PRODUCT.app"
 [[ ! -e "$OUTPUT" ]] || { echo "Release output already exists: $OUTPUT" >&2; exit 1; }
 if [[ "${1:-}" != --existing-core ]]; then
   mkdir -p "$ROOT/dist"
-  (cd "$ROOT" && cargo build --release --locked -p polterware-core --bin polterware)
+  (cd "$ROOT" && cargo build --release --locked -p haunt-core --bin polterware)
   cp "$ROOT/target/release/polterware" "$ROOT/dist/polterware"
   touch -t "$(date -r "$SOURCE_DATE_EPOCH" +%Y%m%d%H%M.%S)" "$ROOT/dist/polterware"
 fi
@@ -34,9 +34,9 @@ printf '%s  %s\n' "$SPARKLE_SHA256" "$ARCHIVE" | shasum -a 256 -c -
 STAGING="$(mktemp -d "${TMPDIR:-/tmp}/polterware-sparkle.XXXXXXXX")"
 trap 'rm -rf "$STAGING"' EXIT
 tar -xJf "$ARCHIVE" -C "$STAGING"
-(cd "$ROOT" && cargo build --release --locked -p polterware-gpui)
+(cd "$ROOT" && cargo build --release --locked -p haunt-gpui)
 mkdir -p "$APP/Contents/"{MacOS,Resources,Frameworks}
-cp "$ROOT/target/release/polterware-gpui" "$APP/Contents/MacOS/$PRODUCT"
+cp "$ROOT/target/release/haunt-gpui" "$APP/Contents/MacOS/$PRODUCT"
 cp -p "$ROOT/dist/polterware" "$APP/Contents/Resources/polterware"
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

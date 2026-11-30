@@ -1,5 +1,5 @@
-use polterware_core::platform::db::sqlite::{applied_versions, migration_versions};
-use polterware_core::providers::sqlite::Store;
+use haunt_core::platform::db::sqlite::{applied_versions, migration_versions};
+use haunt_core::providers::sqlite::Store;
 
 #[test]
 fn test_sqlite_uses_single_baseline() {

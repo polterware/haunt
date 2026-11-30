@@ -36,7 +36,7 @@ mod tests {
             Some(PathBuf::from("/tmp/Haunt.app/Contents/Resources"))
         );
         assert_eq!(
-            bundle_resources(Path::new("/tmp/target/release/polterware-gpui")),
+            bundle_resources(Path::new("/tmp/target/release/haunt-gpui")),
             None
         );
         assert_eq!(

@@ -149,7 +149,7 @@
       "accept_post": "",
       "allow": "",
       "body": "{}",
-      "response": "{\"projects\": [{\"id\": \"proj-polterware\", \"name\": \"Polterware\", \"createdAt\": \"<masked>\", \"updatedAt\": \"<masked>\", \"status\": \"active\"}, {\"id\": \"proj-empty\", \"name\": \"Empty project\", \"createdAt\": \"<masked>\", \"updatedAt\": \"<masked>\", \"status\": \"active\"}, {\"id\": \"proj-fixture\", \"name\": \"Fixture\", \"createdAt\": \"<masked>\", \"updatedAt\": \"<masked>\", \"status\": \"active\"}]}"
+      "response": "{\"projects\": [{\"id\": \"proj-polterware\", \"name\": \"Haunt\", \"createdAt\": \"<masked>\", \"updatedAt\": \"<masked>\", \"status\": \"active\"}, {\"id\": \"proj-empty\", \"name\": \"Empty project\", \"createdAt\": \"<masked>\", \"updatedAt\": \"<masked>\", \"status\": \"active\"}, {\"id\": \"proj-fixture\", \"name\": \"Fixture\", \"createdAt\": \"<masked>\", \"updatedAt\": \"<masked>\", \"status\": \"active\"}]}"
     },
     {
       "name": "listing repos needs a project",
@@ -370,7 +370,7 @@
       "accept_post": "",
       "allow": "",
       "body": "{\"includeArchived\":true}",
-      "response": "{\"projects\": [{\"id\": \"proj-polterware\", \"name\": \"Polterware\", \"createdAt\": \"<masked>\", \"updatedAt\": \"<masked>\", \"status\": \"active\"}, {\"id\": \"proj-empty\", \"name\": \"Empty project\", \"createdAt\": \"<masked>\", \"updatedAt\": \"<masked>\", \"status\": \"active\"}, {\"id\": \"proj-fixture\", \"name\": \"Fixture\", \"createdAt\": \"<masked>\", \"updatedAt\": \"<masked>\", \"status\": \"archived\", \"archivedAt\": \"<masked>\"}]}"
+      "response": "{\"projects\": [{\"id\": \"proj-polterware\", \"name\": \"Haunt\", \"createdAt\": \"<masked>\", \"updatedAt\": \"<masked>\", \"status\": \"active\"}, {\"id\": \"proj-empty\", \"name\": \"Empty project\", \"createdAt\": \"<masked>\", \"updatedAt\": \"<masked>\", \"status\": \"active\"}, {\"id\": \"proj-fixture\", \"name\": \"Fixture\", \"createdAt\": \"<masked>\", \"updatedAt\": \"<masked>\", \"status\": \"archived\", \"archivedAt\": \"<masked>\"}]}"
     },
     {
       "name": "a body of the wrong type is refused",

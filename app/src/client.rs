@@ -144,6 +144,9 @@ fn cli_candidates(
     candidates.push(PathBuf::from(
         "/Applications/Haunt.app/Contents/Resources/polterware",
     ));
+    candidates.push(PathBuf::from(
+        "/Applications/Polterware.app/Contents/Resources/polterware",
+    ));
     candidates.push(Path::new(env!("CARGO_MANIFEST_DIR")).join("../dist/polterware"));
     candidates
 }
@@ -165,6 +168,10 @@ mod binary_tests {
         assert_eq!(
             cli_candidates(Some(Path::new("/tmp/core")), None)[0],
             Path::new("/Applications/Haunt.app/Contents/Resources/polterware")
+        );
+        assert_eq!(
+            cli_candidates(Some(Path::new("/tmp/core")), None)[1],
+            Path::new("/Applications/Polterware.app/Contents/Resources/polterware")
         );
     }
 }

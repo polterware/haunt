@@ -30,7 +30,7 @@ use polterware_ui::window::{app_icon, vibrancy};
 /// The design system's root size in the desktop apps.
 const REM: f32 = 13.0;
 
-/// Opens the Polterware window and runs the app until it quits.
+/// Opens the Haunt window and runs the app until it quits.
 pub fn run() {
     let app = Application::new().with_assets(IconAssets);
     // A click on the Dock icon brings back the window that closing hid.
@@ -49,15 +49,15 @@ pub fn run() {
         // Follows the Electron Desktop's `application-menu.ts` using GPUI's menu API.
         cx.set_menus(vec![
             Menu {
-                name: "Polterware".into(),
+                name: "Haunt".into(),
                 items: vec![
-                    MenuItem::action("About Polterware", About),
+                    MenuItem::action("About Haunt", About),
                     MenuItem::separator(),
                     MenuItem::action("Check for Updates…", CheckForUpdates),
                     MenuItem::separator(),
                     MenuItem::os_submenu("Services", SystemMenuType::Services),
                     MenuItem::separator(),
-                    MenuItem::action("Hide Polterware", Hide),
+                    MenuItem::action("Hide Haunt", Hide),
                     MenuItem::action("Hide Others", HideOthers),
                     MenuItem::action("Show All", ShowAll),
                     MenuItem::separator(),
@@ -97,7 +97,7 @@ pub fn run() {
 
         // The same window as Polterware Dispatch: 1200 by 800, at least 800 by 560.
         let mut options = polterware_ui::window::window_options(
-            "Polterware",
+            "Haunt",
             size(px(1200.0), px(800.0)),
             size(px(800.0), px(560.0)),
             cx,

@@ -11,7 +11,7 @@ use super::{Error, Result};
 
 const AGENTS_LINE_BEGIN: &str = "<!-- polterware:agent-setup:begin -->";
 const AGENTS_LINE_END: &str = "<!-- polterware:agent-setup:end -->";
-const AGENTS_LINE: &str = "Polterware: run `polterware format` once for the Polter grammar, read with `polterware query cards`, write Work cards with `polterware apply <file|->`; start with `polterware status` and end with `polterware handoff`.";
+const AGENTS_LINE: &str = "Haunt: run `polterware format` once for the Polter grammar, read with `polterware query cards`, write Work cards with `polterware apply <file|->`; start with `polterware status` and end with `polterware handoff`.";
 
 /// Where Codex and other agents read the polter skill.
 pub fn skill_dir() -> Result<PathBuf> {

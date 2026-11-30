@@ -198,7 +198,7 @@ pub fn file_context(
     }
     Ok((
         format!(
-            "Polterware: {} is under {}. Its brief, sent once per session:\n{}",
+            "Haunt: {} is under {}. Its brief, sent once per session:\n{}",
             file.trim(),
             node.path,
             body
@@ -367,7 +367,7 @@ stage: build · under: app/auth
         let (text, node) = file_context(store, &project.id, "s1", &file).expect("first read");
         assert_eq!(node, "app/web");
         assert!(
-            text.starts_with(&format!("Polterware: {file} is under app/web.")),
+            text.starts_with(&format!("Haunt: {file} is under app/web.")),
             "{text:?}"
         );
         assert!(text.contains("Rules:\n- No inline styles\n"), "{text:?}");

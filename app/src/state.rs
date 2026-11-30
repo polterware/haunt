@@ -523,7 +523,7 @@ impl AppState {
             }
             Err(CoreError::NotRunning) => {
                 self.core = CoreState::Missing { starting: false };
-                // Start the core when Polterware opens, as Local core asks.
+                // Start the core when Haunt opens, as Local core asks.
                 if first && self.auto_start_wanted() {
                     self.start_core(cx);
                 }

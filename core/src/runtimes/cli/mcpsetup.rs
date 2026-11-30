@@ -83,10 +83,10 @@ pub fn setup_mcp(db: &str, args: &[String]) -> CliResult {
                 if action == "add" {
                     agentsetup::configure_mcp(&c, &exe, db)
                         .map_err(|e| CliError::message(e.to_string()))?;
-                    println!("{} will launch Polterware MCP in new sessions", c.name)
+                    println!("{} will launch Haunt MCP in new sessions", c.name)
                 } else {
                     c.remove().map_err(|e| CliError::message(e.to_string()))?;
-                    println!("Polterware removed from {}", c.name)
+                    println!("Haunt MCP removed from {}", c.name)
                 }
             }
             Ok(())

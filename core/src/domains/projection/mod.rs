@@ -73,8 +73,8 @@ pub fn block(checkout: &str, nodes: &[structure::Node], rules: &[work::Rule]) ->
     let mut b = String::new();
     b.push_str(BLOCK_BEGIN);
     b.push('\n');
-    b.push_str("## Polterware project context\n\n");
-    b.push_str("Generated from the Polterware project store by `polterware export`, or on every change when AGENTS.md sync is on. Edits inside this block are replaced; change the source with `polterware apply`. Before you work on a card, a Structure node, or a file, read `polterware brief <slug|path|file>`; the Rules it lists, like the ones below, are binding.\n");
+    b.push_str("## Haunt project context\n\n");
+    b.push_str("Generated from the Haunt project store by `polterware export`, or on every change when AGENTS.md sync is on. Edits inside this block are replaced; change the source with `polterware apply`. Before you work on a card, a Structure node, or a file, read `polterware brief <slug|path|file>`; the Rules it lists, like the ones below, are binding.\n");
     if own.len() + rule_lines.len() == 0 {
         b.push_str("\nNo Rules or Structure nodes apply to this checkout.\n");
     }

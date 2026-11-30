@@ -429,7 +429,7 @@ impl AppView {
         self.commander_binding = wanted;
     }
 
-    /// Quit (`before-quit`): as Local core's When quitting Polterware says.
+    /// Quit (`before-quit`): as Local core's When quitting Haunt says.
     fn quit(&mut self, _: &Quit, window: &mut Window, cx: &mut Context<Self>) {
         if self.quitting {
             return;
@@ -485,7 +485,7 @@ impl AppView {
         };
         ConfirmDialog::new(
             "quit",
-            "Quit Polterware?",
+            "Quit Haunt?",
             "The core stays on for the CLI and MCP.",
         )
         .confirm_label("Quit")

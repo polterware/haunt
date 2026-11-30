@@ -1,6 +1,6 @@
 //! The seed project's defaults and settings.
 //!
-//! Gives an empty database the Polterware project itself, so Polterware is
+//! Gives an empty database the Haunt project itself, so Haunt is
 //! managed with its own build, plus one empty project that shows every empty
 //! state.
 
@@ -18,7 +18,7 @@ use super::knowledge::seed_knowledge;
 use super::structure::structure_text;
 
 pub const PROJECT_ID: &str = "proj-polterware";
-pub const PROJECT_NAME: &str = "Polterware";
+pub const PROJECT_NAME: &str = "Haunt";
 
 /// A project with no content, to show every empty state.
 pub const EMPTY_PROJECT_ID: &str = "proj-empty";
@@ -71,7 +71,7 @@ pub fn defaults(store: &sqlite::Store) -> Result<()> {
 }
 
 /// Registers the project at `root`, its sibling checkouts, and the real
-/// Polterware content: Rules, Structure nodes, Work cards, and docs.
+/// Haunt content: Rules, Structure nodes, Work cards, and docs.
 pub fn polterware(store: &sqlite::Store, root: &str) -> Result<()> {
     wedge::init_project(
         store,
@@ -291,7 +291,7 @@ mod tests {
         let project = store
             .get_project(PROJECT_ID)
             .expect("the Polterware project exists");
-        assert_eq!(project.name, "Polterware");
+        assert_eq!(project.name, "Haunt");
         let repos = store
             .list_repositories(PROJECT_ID)
             .expect("the repositories read");

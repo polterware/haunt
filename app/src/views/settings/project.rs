@@ -155,7 +155,7 @@ impl SettingsView {
             );
         let agents = settings_group("AGENTS.md")
             .description(
-                "The generated Polterware block in the AGENTS.md of each repository clone: the Rules agents must follow and the Structure. The rest of the file is left alone.",
+                "The generated Haunt block in the AGENTS.md of each repository clone: the Rules agents must follow and the Structure. The rest of the file is left alone.",
             )
             .child(
                 settings_row("Keep in sync")

@@ -341,7 +341,7 @@ fn test_binary_mcp_bridge_serves_stdio() {
 
     let init = process.call(r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","clientInfo":{"name":"e2e-client","version":"1"}}}"#);
     assert!(
-        init.get("error").is_none() && init["result"].to_string().contains("polterware-mcp"),
+        init.get("error").is_none() && init["result"].to_string().contains("haunt-mcp"),
         "initialize = {init}"
     );
     process

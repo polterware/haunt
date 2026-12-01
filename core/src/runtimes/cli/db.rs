@@ -8,11 +8,12 @@ use std::path::Path;
 /// The database shared with the Desktop: `<user config dir>/polterware/local.db`
 /// (the Desktop's app data directory on macOS, Linux, and Windows).
 pub fn default_db() -> String {
-    let dir = user_config_dir().unwrap_or_else(|| {
-        let home = home_dir().unwrap_or_default();
-        path_join(&home, ".config")
-    });
-    path_join(&path_join(&dir, "polterware"), "local.db")
+    resolve_db_path(crate::platform::env::var_os("POLTERWARE_DB").filter(|p| !p.is_empty()), crate::platform::user_data_dir)
+}
+
+fn resolve_db_path(path: Option<std::ffi::OsString>, data_dir: impl FnOnce() -> std::path::PathBuf) -> String {
+    path.map(|path| path.to_string_lossy().into_owned())
+        .unwrap_or_else(|| data_dir().join("local.db").to_string_lossy().into_owned())
 }
 
 /// Go's `os.UserConfigDir`.
@@ -97,9 +98,9 @@ mod tests {
     use pretty_assertions::assert_eq;
 
     #[test]
-    fn the_default_database_sits_in_the_config_directory() {
-        let db = default_db();
-        assert!(db.ends_with("/polterware/local.db"), "{db}");
+    fn database_override_skips_user_data_resolution() {
+        let db = resolve_db_path(Some("/tmp/custom.db".into()), || panic!("must not migrate default data"));
+        assert_eq!(db, "/tmp/custom.db");
     }
 
     #[cfg(target_os = "macos")]

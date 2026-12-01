@@ -59,10 +59,7 @@ pub fn database_path() -> PathBuf {
     if let Some(path) = haunt_core::platform::env::var_os("POLTERWARE_DB").filter(|path| !path.is_empty()) {
         return PathBuf::from(path);
     }
-    let home = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_default();
-    home.join("Library/Application Support/polterware/local.db")
+    haunt_core::platform::user_data_dir().join("local.db")
 }
 
 fn run_dir(db: &Path) -> PathBuf {

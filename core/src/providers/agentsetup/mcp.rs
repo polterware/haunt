@@ -294,7 +294,7 @@ fn write_cursor_config(
         Ok(metadata) => mode_of(&metadata),
         Err(_) => 0o644,
     };
-    let tmp = PathBuf::from(format!("{}.polterware-tmp", path.display()));
+    let tmp = PathBuf::from(format!("{}.haunt-tmp", path.display()));
     write_file(&tmp, body.as_bytes(), mode)?;
     fs::rename(&tmp, path).map_err(|err| Error(err.to_string()))
 }

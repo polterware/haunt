@@ -24,10 +24,7 @@ pub fn user_data_dir() -> PathBuf {
     if let Some(path) = haunt_core::platform::env::var_os("POLTERWARE_USER_DATA").filter(|path| !path.is_empty()) {
         return PathBuf::from(path);
     }
-    std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_default()
-        .join("Library/Application Support/polterware")
+    haunt_core::platform::user_data_dir()
 }
 
 /// How long a core this app starts waits without clients before it exits

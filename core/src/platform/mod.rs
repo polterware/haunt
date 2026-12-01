@@ -1,6 +1,87 @@
 pub mod coreclient;
 pub mod db;
 pub mod env;
+
+/// Resolve and migrate the application's user data directory.
+pub fn user_data_dir() -> std::path::PathBuf {
+    use std::path::PathBuf;
+    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+    #[cfg(target_os = "macos")]
+    let parent = home.join("Library/Application Support");
+    #[cfg(not(target_os = "macos"))]
+    let parent = std::env::var_os("XDG_DATA_HOME")
+        .filter(|p| std::path::Path::new(p).is_absolute())
+        .map(PathBuf::from).unwrap_or_else(|| home.join(".local/share"));
+    let old = parent.join("polterware");
+    let new = parent.join("haunt");
+    migrate_data_dir(&old, &new)
+}
+
+fn migrate_data_dir(old: &std::path::Path, new: &std::path::Path) -> std::path::PathBuf {
+    use std::fs;
+    if new.exists() { return new.to_path_buf(); }
+    if fs::symlink_metadata(old).is_ok_and(|m| m.file_type().is_symlink()) { return new.to_path_buf(); }
+    if old.exists() {
+        if let Some(parent) = new.parent() { let _ = fs::create_dir_all(parent); }
+        match fs::rename(old, new) {
+            Ok(()) => {
+                #[cfg(unix)] { let _ = std::os::unix::fs::symlink(new, old); }
+                return new.to_path_buf();
+            }
+            Err(error) => { eprintln!("warning: could not migrate {} to {}: {error}", old.display(), new.display()); return old.to_path_buf(); }
+        }
+    }
+    let _ = fs::create_dir_all(new);
+    new.to_path_buf()
+}
+
+#[cfg(test)]
+mod data_dir_tests {
+    use super::migrate_data_dir;
+    use std::fs;
+
+    fn paths() -> (tempfile::TempDir, std::path::PathBuf, std::path::PathBuf) {
+        let root = tempfile::tempdir().unwrap();
+        let old = root.path().join("polterware");
+        let new = root.path().join("haunt");
+        (root, old, new)
+    }
+
+    #[test]
+    fn fresh_install_creates_new_directory() {
+        let (_root, old, new) = paths();
+        assert_eq!(migrate_data_dir(&old, &new), new);
+        assert!(new.is_dir());
+    }
+
+    #[test]
+    fn old_directory_moves_and_leaves_symlink() {
+        let (_root, old, new) = paths();
+        fs::create_dir(&old).unwrap();
+        fs::write(old.join("local.db"), b"data").unwrap();
+        assert_eq!(migrate_data_dir(&old, &new), new);
+        assert_eq!(fs::read(new.join("local.db")).unwrap(), b"data");
+        assert!(fs::symlink_metadata(old).unwrap().file_type().is_symlink());
+    }
+
+    #[test]
+    fn new_directory_wins_without_touching_old() {
+        let (_root, old, new) = paths();
+        fs::create_dir(&old).unwrap(); fs::write(old.join("marker"), b"old").unwrap();
+        fs::create_dir(&new).unwrap();
+        assert_eq!(migrate_data_dir(&old, &new), new);
+        assert_eq!(fs::read(old.join("marker")).unwrap(), b"old");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn old_symlink_to_new_is_a_noop() {
+        let (_root, old, new) = paths();
+        fs::create_dir(&new).unwrap();
+        std::os::unix::fs::symlink(&new, &old).unwrap();
+        assert_eq!(migrate_data_dir(&old, &new), new);
+    }
+}
 pub mod errors;
 pub mod events;
 pub mod ids;

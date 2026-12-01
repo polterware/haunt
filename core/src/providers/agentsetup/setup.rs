@@ -370,7 +370,7 @@ pub fn auto_link_cli(home: &Path, executable: &Path, binary: &Path) -> Result<Op
     // Each invocation owns its temporary link, even for concurrent launches.
     let temporary = loop {
         let name = format!(
-            ".polterware.{}.{:016x}.tmp",
+            ".haunt.{}.{:016x}.tmp",
             std::process::id(),
             rand::random::<u64>()
         );

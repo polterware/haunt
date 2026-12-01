@@ -8,6 +8,10 @@ use std::path::Path;
 /// The database shared with the Desktop: `<user config dir>/polterware/local.db`
 /// (the Desktop's app data directory on macOS, Linux, and Windows).
 pub fn default_db() -> String {
+    if let Some(path) = crate::platform::env::var_os("POLTERWARE_DB").filter(|p| !p.is_empty()) { return path.to_string_lossy().into_owned(); }
+    let data = crate::platform::user_data_dir();
+    return data.join("local.db").to_string_lossy().into_owned();
+    #[allow(unreachable_code)]
     let dir = user_config_dir().unwrap_or_else(|| {
         let home = home_dir().unwrap_or_default();
         path_join(&home, ".config")

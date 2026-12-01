@@ -43,7 +43,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleIdentifier</key><string>com.polterware.polterware</string>
+  <key>CFBundleIdentifier</key><string>com.polterware.haunt</string>
   <key>CFBundleName</key><string>$PRODUCT</string>
   <key>CFBundleDisplayName</key><string>$PRODUCT</string>
   <key>CFBundleExecutable</key><string>$PRODUCT</string>

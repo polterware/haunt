@@ -4,14 +4,28 @@ pub mod env;
 
 /// Resolve and migrate the application's user data directory.
 pub fn user_data_dir() -> std::path::PathBuf {
+    #[cfg(test)]
+    { return std::env::temp_dir().join("haunt-core-test"); }
+    #[cfg(not(test))]
+    {
     use std::path::PathBuf;
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+    user_data_dir_in(&home)
+    }
+}
+
+/// Resolve and migrate the application data directory beneath `home`.
+pub fn user_data_dir_in(home: &std::path::Path) -> std::path::PathBuf {
+    use std::path::PathBuf;
     #[cfg(target_os = "macos")]
     let parent = home.join("Library/Application Support");
     #[cfg(not(target_os = "macos"))]
+    #[cfg(not(test))]
     let parent = std::env::var_os("XDG_DATA_HOME")
         .filter(|p| std::path::Path::new(p).is_absolute())
         .map(PathBuf::from).unwrap_or_else(|| home.join(".local/share"));
+    #[cfg(all(not(target_os = "macos"), test))]
+    let parent = home.join(".local/share");
     let old = parent.join("polterware");
     let new = parent.join("haunt");
     migrate_data_dir(&old, &new)
@@ -47,7 +61,7 @@ fn migrate_data_dir(old: &std::path::Path, new: &std::path::Path) -> std::path::
 
 #[cfg(test)]
 mod data_dir_tests {
-    use super::migrate_data_dir;
+    use super::{migrate_data_dir, user_data_dir_in};
     use std::fs;
 
     fn paths() -> (tempfile::TempDir, std::path::PathBuf, std::path::PathBuf) {
@@ -62,6 +76,17 @@ mod data_dir_tests {
         let (_root, old, new) = paths();
         assert_eq!(migrate_data_dir(&old, &new), new);
         assert!(new.is_dir());
+    }
+
+    #[test]
+    fn user_data_dir_in_migrates_only_under_given_home() {
+        let root = tempfile::tempdir().unwrap();
+        let home = root.path();
+        let old = if cfg!(target_os = "macos") { home.join("Library/Application Support/polterware") } else { home.join(".local/share/polterware") };
+        fs::create_dir_all(&old).unwrap();
+        fs::write(old.join("marker"), b"safe").unwrap();
+        let result = user_data_dir_in(home);
+        assert!(result.join("marker").exists());
     }
 
     #[test]

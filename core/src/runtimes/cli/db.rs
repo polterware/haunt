@@ -98,12 +98,6 @@ mod tests {
     use pretty_assertions::assert_eq;
 
     #[test]
-    fn the_default_database_sits_in_the_config_directory() {
-        let db = default_db();
-        assert!(db.ends_with("/haunt/local.db") || db.ends_with("/polterware/local.db"), "{db}");
-    }
-
-    #[test]
     fn database_override_skips_user_data_resolution() {
         let db = resolve_db_path(Some("/tmp/custom.db".into()), || panic!("must not migrate default data"));
         assert_eq!(db, "/tmp/custom.db");

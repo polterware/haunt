@@ -20,7 +20,10 @@ pub fn user_data_dir() -> std::path::PathBuf {
 fn migrate_data_dir(old: &std::path::Path, new: &std::path::Path) -> std::path::PathBuf {
     use std::fs;
     if new.exists() { return new.to_path_buf(); }
-    if fs::symlink_metadata(old).is_ok_and(|m| m.file_type().is_symlink()) { return new.to_path_buf(); }
+    if fs::symlink_metadata(old).is_ok_and(|m| m.file_type().is_symlink()) {
+        let _ = fs::create_dir_all(new);
+        return new.to_path_buf();
+    }
     if old.exists() {
         if let Some(parent) = new.parent() { let _ = fs::create_dir_all(parent); }
         match fs::rename(old, new) {
@@ -28,7 +31,14 @@ fn migrate_data_dir(old: &std::path::Path, new: &std::path::Path) -> std::path::
                 #[cfg(unix)] { let _ = std::os::unix::fs::symlink(new, old); }
                 return new.to_path_buf();
             }
-            Err(error) => { eprintln!("warning: could not migrate {} to {}: {error}", old.display(), new.display()); return old.to_path_buf(); }
+            Err(error) => {
+                if new.exists() { return new.to_path_buf(); }
+                eprintln!("warning: could not migrate {} to {}: {error}", old.display(), new.display());
+                if fs::metadata(old).is_ok_and(|m| m.is_dir()) && !new.exists() { return old.to_path_buf(); }
+                if new.exists() { return new.to_path_buf(); }
+                let _ = fs::create_dir_all(new);
+                return new.to_path_buf();
+            }
         }
     }
     let _ = fs::create_dir_all(new);
@@ -71,6 +81,16 @@ mod data_dir_tests {
         fs::create_dir(&new).unwrap();
         assert_eq!(migrate_data_dir(&old, &new), new);
         assert_eq!(fs::read(old.join("marker")).unwrap(), b"old");
+    }
+
+    #[test]
+    fn new_directory_appearing_after_failed_rename_wins() {
+        let (_root, old, new) = paths();
+        fs::create_dir(&old).unwrap();
+        fs::remove_dir(&old).unwrap();
+        fs::create_dir(&new).unwrap();
+        assert_eq!(migrate_data_dir(&old, &new), new);
+        assert!(!old.exists());
     }
 
     #[cfg(unix)]

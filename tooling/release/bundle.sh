@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds an ad-hoc Haunt.app for macOS arm64 with its ZIP, DMG, and checksums, as
-# Dispatch's tooling/release/bundle.sh does. The bundle holds the GPUI app, the `polterware`
+# Dispatch's tooling/release/bundle.sh does. The bundle holds the GPUI app, the `haunt`
 # core in Resources, the app icon, and Sparkle. Signing is ad-hoc: no certificate,
 # entitlements, hardened runtime, or notarization. SOURCE_DATE_EPOCH (the last commit's time
 # by default) is the build number.
@@ -22,22 +22,22 @@ APP="$OUTPUT/$PRODUCT.app"
 [[ ! -e "$OUTPUT" ]] || { echo "Release output already exists: $OUTPUT" >&2; exit 1; }
 if [[ "${1:-}" != --existing-core ]]; then
   mkdir -p "$ROOT/dist"
-  (cd "$ROOT" && cargo build --release --locked -p haunt-core --bin polterware)
-  cp "$ROOT/target/release/polterware" "$ROOT/dist/polterware"
-  touch -t "$(date -r "$SOURCE_DATE_EPOCH" +%Y%m%d%H%M.%S)" "$ROOT/dist/polterware"
+  (cd "$ROOT" && cargo build --release --locked -p haunt-core --bin haunt)
+  cp "$ROOT/target/release/haunt" "$ROOT/dist/haunt"
+  touch -t "$(date -r "$SOURCE_DATE_EPOCH" +%Y%m%d%H%M.%S)" "$ROOT/dist/haunt"
 fi
-[[ -f "$ROOT/dist/polterware" ]] || { echo 'Core binary is missing: dist/polterware' >&2; exit 1; }
-[[ "$(lipo -archs "$ROOT/dist/polterware")" == arm64 ]] || { echo 'Core must be arm64.' >&2; exit 1; }
+[[ -f "$ROOT/dist/haunt" ]] || { echo 'Core binary is missing: dist/haunt' >&2; exit 1; }
+[[ "$(lipo -archs "$ROOT/dist/haunt")" == arm64 ]] || { echo 'Core must be arm64.' >&2; exit 1; }
 ARCHIVE="$ROOT/tooling/updater/vendor/Sparkle-$SPARKLE_VERSION.tar.xz"
 [[ -f "$ARCHIVE" ]] || bash "$ROOT/tooling/updater/fetch.sh"
 printf '%s  %s\n' "$SPARKLE_SHA256" "$ARCHIVE" | shasum -a 256 -c -
-STAGING="$(mktemp -d "${TMPDIR:-/tmp}/polterware-sparkle.XXXXXXXX")"
+STAGING="$(mktemp -d "${TMPDIR:-/tmp}/haunt-sparkle.XXXXXXXX")"
 trap 'rm -rf "$STAGING"' EXIT
 tar -xJf "$ARCHIVE" -C "$STAGING"
 (cd "$ROOT" && cargo build --release --locked -p haunt-gpui)
 mkdir -p "$APP/Contents/"{MacOS,Resources,Frameworks}
 cp "$ROOT/target/release/haunt-gpui" "$APP/Contents/MacOS/$PRODUCT"
-cp -p "$ROOT/dist/polterware" "$APP/Contents/Resources/polterware"
+cp -p "$ROOT/dist/haunt" "$APP/Contents/Resources/haunt"
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -73,7 +73,7 @@ for path in Versions/B/XPCServices/Downloader.xpc Versions/B/XPCServices/Install
   codesign --force --deep --sign - --timestamp=none "$FRAMEWORK/$path"
 done
 # Signing rewrites the core; preserve its mtime for the core build handshake.
-CORE="$APP/Contents/Resources/polterware"
+CORE="$APP/Contents/Resources/haunt"
 CORE_MTIME="$(stat -f %m "$CORE")"
 codesign --force --sign - --timestamp=none "$CORE"
 codesign --force --sign - --timestamp=none "$APP"

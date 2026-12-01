@@ -1,6 +1,6 @@
 [package]
 name = "haunt-core"
-description = "The Polterware local core: CLI, serve, and MCP, in Rust."
+description = "The Haunt local core: CLI, serve, and MCP, in Rust."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

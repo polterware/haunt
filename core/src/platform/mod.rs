@@ -16,14 +16,13 @@ pub fn user_data_dir() -> std::path::PathBuf {
 
 /// Resolve and migrate the application data directory beneath `home`.
 pub fn user_data_dir_in(home: &std::path::Path) -> std::path::PathBuf {
-    use std::path::PathBuf;
     #[cfg(target_os = "macos")]
     let parent = home.join("Library/Application Support");
     #[cfg(not(target_os = "macos"))]
     #[cfg(not(test))]
     let parent = std::env::var_os("XDG_DATA_HOME")
         .filter(|p| std::path::Path::new(p).is_absolute())
-        .map(PathBuf::from).unwrap_or_else(|| home.join(".local/share"));
+        .map(std::path::PathBuf::from).unwrap_or_else(|| home.join(".local/share"));
     #[cfg(all(not(target_os = "macos"), test))]
     let parent = home.join(".local/share");
     let old = parent.join("polterware");

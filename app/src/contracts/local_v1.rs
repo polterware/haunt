@@ -214,6 +214,36 @@ pub struct SessionHook {
     pub current: bool,
 }
 
+/// KnowledgeSwitch is one knowledge hook for one agent: whether the agent's CLI
+/// has the event (supported), the effective switch (on, the agent's own value or
+/// else the global one), and whether its hook entry is in the agent's files
+/// (installed).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct KnowledgeSwitch {
+    pub name: String,
+    pub label: String,
+    pub supported: bool,
+    pub on: bool,
+    pub installed: bool,
+}
+
+/// AgentKnowledge is what Haunt gives one agent: whether it is installed, its
+/// skill and MCP client state, its SessionStart hook, and each knowledge switch.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AgentKnowledge {
+    pub agent: String,
+    pub present: bool,
+    #[serde(rename = "skillState")]
+    pub skill_state: String,
+    #[serde(rename = "mcpState")]
+    pub mcp_state: String,
+    #[serde(rename = "sessionHook", skip_serializing_if = "Option::is_none")]
+    pub session_hook: Option<SessionHook>,
+    pub switches: Vec<KnowledgeSwitch>,
+}
+
 /// AgentSetup is the setup doctor's view: the hook switches, the Claude Code
 /// plugin against this binary, and the Codex / other agents path.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -249,6 +279,8 @@ pub struct AgentSetup {
     #[serde(rename = "sessionHooks")]
     pub session_hooks: Vec<SessionHook>,
     pub agents: Vec<String>,
+    #[serde(rename = "agentKnowledge")]
+    pub agent_knowledge: Vec<AgentKnowledge>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -282,9 +314,12 @@ pub struct ApplyAgentSetupResponse {
 }
 
 /// ListHookSwitches is the cheap read hooks use; GetAgentSetup also runs the doctor.
+/// With an agent, each switch is that agent's effective value.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct ListHookSwitchesRequest {}
+pub struct ListHookSwitchesRequest {
+    pub agent: String,
+}
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -303,6 +338,25 @@ pub struct SetHookSwitchRequest {
 #[serde(default)]
 pub struct SetHookSwitchResponse {
     pub hooks: Vec<HookSwitch>,
+}
+
+/// SetAgentKnowledgeSwitch sets one switch for one agent and installs or removes
+/// its hook in the agent's own file.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SetAgentKnowledgeSwitchRequest {
+    pub agent: String,
+    pub name: String,
+    pub enabled: bool,
+    #[serde(rename = "projectId")]
+    pub project_id: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SetAgentKnowledgeSwitchResponse {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub setup: Option<AgentSetup>,
 }
 
 // polterware/local/v1/canon.proto

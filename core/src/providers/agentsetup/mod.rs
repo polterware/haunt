@@ -8,6 +8,7 @@ mod claude;
 mod codex;
 mod command;
 mod hooks;
+mod knowledge;
 mod mcp;
 mod plugin;
 pub mod setup;
@@ -18,6 +19,10 @@ pub use claude::{
 pub use codex::{AgentsState, inspect_agents, install_agents, skill_dir, uninstall_agents};
 pub(crate) use command::home_dir;
 pub use hooks::{HOOKS, Hook, switch_for, valid_hook};
+pub use knowledge::{
+    AgentKnowledge, EventSpec, MCP_UNSUPPORTED, Policy, SwitchState, apply as apply_knowledge,
+    event as knowledge_event, output_event, read as read_knowledge, supported as knowledge_supported,
+};
 pub use mcp::{
     MCP_SERVER_NAME, McpClient, McpStatus, configure_mcp, find_mcp_client, mcp_args, mcp_clients,
 };
@@ -29,6 +34,7 @@ pub use setup::{
     AGENT_FLAG, CURRENT, ClaudePlugin, Cli, DEFAULT_TIMEOUT, DISABLED, Folder, HOOK_AGENTS,
     HOOK_SUFFIX, LINKED, MISSING, NO_CLAUDE, NOT_INSTALLED, OTHER, OUTDATED, SESSION_START,
     SHARED_READERS, SKILL_NAME, SessionHook, SetupReport, Skill, agent_hook, agent_hook_command,
+    agent_hook_for, agent_sub_command,
     claude_settings_path, claude_skill_dir, cli_path, command_binary, enabled_path, folders,
     hook_command, install_plugin, install_skill, install_skill_dir, is_hook_command,
     is_session_hook_enabled, is_skill_installed, link_cli, present_agents, read as read_setup,

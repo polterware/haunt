@@ -10,9 +10,13 @@ use crate::platform::coreclient::CALL_TIMEOUT;
 use crate::{local_v1, providers::agentsetup};
 use std::path::Path;
 use std::time::Duration;
-const USAGE: &str = "usage: polterware setup [doctor] | claude [--uninstall | --enable | --disable | --skill-only] | codex [--uninstall] [--project <id>] | mcp [list] [--json] | add <client|all> | remove <client|all>";
+const USAGE: &str = "usage: polterware setup [doctor] | claude [--uninstall | --enable | --disable | --skill-only] | codex [--uninstall] [--project <id>] | mcp [list] [--json] | add <client|all> | remove <client|all> | knowledge [list] [--json] | on|off <agent|all> <switch|all>";
+const KNOWLEDGE_USAGE: &str =
+    "usage: polterware setup knowledge [list] [--json] | on|off <agent|all> <switch|all>";
 const SWITCHES: &str = "/polterware.local.v1.AgentRunService/SetHookSwitch";
 const LIST: &str = "/polterware.local.v1.AgentRunService/ListHookSwitches";
+const SETUP: &str = "/polterware.local.v1.AgentRunService/GetAgentSetup";
+const SET_AGENT_SWITCH: &str = "/polterware.local.v1.AgentRunService/SetAgentKnowledgeSwitch";
 fn p(e: FlagError) -> CliError {
     CliError::message(e.message())
 }
@@ -22,11 +26,149 @@ pub fn run_setup(db: &str, args: &[String]) -> CliResult {
     }
     match args[0].as_str() {
         "mcp" => super::mcpsetup::setup_mcp(db, &args[1..]),
+        "knowledge" => knowledge(db, &args[1..]),
         "claude" => claude(db, &args[1..]),
         "codex" => codex(db, &args[1..]),
         _ => Err(CliError::message(USAGE)),
     }
 }
+/// `setup knowledge`: what Haunt gives each agent, and one switch for one agent.
+fn knowledge(db: &str, args: &[String]) -> CliResult {
+    let mut action = "list";
+    let mut rest = args;
+    if let Some(first) = args.first()
+        && !first.starts_with('-')
+    {
+        action = first;
+        rest = &args[1..];
+    }
+    match action {
+        "list" => {
+            let mut f = FlagSet::new("setup knowledge list");
+            f.bool_flag("json", false, "print JSON");
+            f.parse(rest).map_err(p)?;
+            let agents = agent_knowledge(db)?;
+            if f.bool_value("json") {
+                println!(
+                    "{}",
+                    serde_json::to_string(&agents).map_err(|e| CliError::message(e.to_string()))?
+                );
+            } else {
+                print!("{}", knowledge_text(&agents));
+            }
+            Ok(())
+        }
+        "on" | "off" => {
+            if rest.len() != 2 {
+                return Err(CliError::message(KNOWLEDGE_USAGE));
+            }
+            let enabled = action == "on";
+            let known = agent_knowledge(db)?;
+            let targets: Vec<&local_v1::AgentKnowledge> = if rest[0] == "all" {
+                known.iter().filter(|a| a.present).collect()
+            } else {
+                known.iter().filter(|a| a.agent == rest[0]).collect()
+            };
+            if targets.is_empty() {
+                return Err(CliError::message(format!(
+                    "unknown agent {:?}: use {}, or all",
+                    rest[0],
+                    agentsetup::HOOK_AGENTS.join(", ")
+                )));
+            }
+            if rest[1] != "all" && !agentsetup::valid_hook(&rest[1]) {
+                return Err(CliError::message(format!(
+                    "unknown hook {:?}: use {}, or all",
+                    rest[1],
+                    agentsetup::HOOKS
+                        .iter()
+                        .map(|h| h.name)
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )));
+            }
+            let c = dial(db)?;
+            for agent in targets {
+                for switch in agent
+                    .switches
+                    .iter()
+                    .filter(|s| rest[1] == "all" && s.supported || s.name == rest[1])
+                {
+                    let _: local_v1::SetAgentKnowledgeSwitchResponse = c.unary(
+                        SET_AGENT_SWITCH,
+                        &local_v1::SetAgentKnowledgeSwitchRequest {
+                            agent: agent.agent.clone(),
+                            name: switch.name.clone(),
+                            enabled,
+                            project_id: String::new(),
+                        },
+                        CALL_TIMEOUT,
+                    )?;
+                    println!(
+                        "{} {} {}",
+                        agent.agent,
+                        switch.name,
+                        if enabled { "on" } else { "off" }
+                    );
+                }
+            }
+            Ok(())
+        }
+        _ => Err(CliError::message(KNOWLEDGE_USAGE)),
+    }
+}
+
+fn agent_knowledge(db: &str) -> Result<Vec<local_v1::AgentKnowledge>, CliError> {
+    let c = dial(db)?;
+    let r: local_v1::GetAgentSetupResponse = c.unary(
+        SETUP,
+        &local_v1::GetAgentSetupRequest::default(),
+        Duration::from_secs(30),
+    )?;
+    Ok(r.setup.map(|s| s.agent_knowledge).unwrap_or_default())
+}
+
+fn knowledge_text(agents: &[local_v1::AgentKnowledge]) -> String {
+    let mut out = String::new();
+    for a in agents {
+        out.push_str(&format!(
+            "{:<8} {:<14} skill {}, mcp {}\n",
+            a.agent,
+            if a.present { "installed" } else { "not installed" },
+            if a.skill_state.is_empty() {
+                "missing"
+            } else {
+                &a.skill_state
+            },
+            if a.mcp_state.is_empty() {
+                "unsupported"
+            } else {
+                &a.mcp_state
+            },
+        ));
+        for s in &a.switches {
+            let state = if !s.supported {
+                "n/a"
+            } else if s.on {
+                "on"
+            } else {
+                "off"
+            };
+            out.push_str(&format!(
+                "  {:<8} {:<4} {}\n",
+                s.name,
+                state,
+                if s.supported && s.installed {
+                    "installed"
+                } else {
+                    ""
+                }
+            ));
+        }
+    }
+    out
+}
+
 fn claude(db: &str, args: &[String]) -> CliResult {
     let mut f = FlagSet::new("setup claude");
     f.bool_flag(
@@ -174,7 +316,7 @@ fn print_hooks(db: &str) -> CliResult {
     let c = dial(db)?;
     let r: local_v1::ListHookSwitchesResponse = c.unary(
         LIST,
-        &local_v1::ListHookSwitchesRequest {},
+        &local_v1::ListHookSwitchesRequest::default(),
         Duration::from_secs(10),
     )?;
     for h in r.hooks {
@@ -192,7 +334,7 @@ fn setup_doctor(db: &str) -> CliResult {
     let c = dial(db)?;
     let r: local_v1::ListHookSwitchesResponse = c.unary(
         LIST,
-        &local_v1::ListHookSwitchesRequest {},
+        &local_v1::ListHookSwitchesRequest::default(),
         Duration::from_secs(10),
     )?;
     print!(

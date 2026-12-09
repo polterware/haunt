@@ -40,7 +40,8 @@ use super::local_v1::{
     SaveKnowledgeLinkResponse, SaveKnowledgeRequest, SaveKnowledgeResponse, SaveProjectRequest,
     SaveProjectResponse, SaveProjectSettingsRequest, SaveProjectSettingsResponse,
     SaveSavedFilterRequest, SaveSavedFilterResponse, SearchKnowledgeRequest,
-    SearchKnowledgeResponse, SetAgentsSyncRequest, SetAgentsSyncResponse, SetCanvasArchivedRequest,
+    SearchKnowledgeResponse, SetAgentKnowledgeSwitchRequest, SetAgentKnowledgeSwitchResponse,
+    SetAgentsSyncRequest, SetAgentsSyncResponse, SetCanvasArchivedRequest,
     SetCanvasArchivedResponse, SetHookSwitchRequest, SetHookSwitchResponse,
     SetKnowledgeArchivedRequest, SetKnowledgeArchivedResponse, SetScopeRequest, SetScopeResponse,
     ShutdownRequest, ShutdownResponse, StartHostAgentRunRequest, StartHostAgentRunResponse,
@@ -150,6 +151,16 @@ impl AgentRunService<'_> {
     ) -> Result<SetHookSwitchResponse, CoreError> {
         self.0
             .unary("polterware.local.v1.AgentRunService/SetHookSwitch", request)
+    }
+
+    pub fn set_agent_knowledge_switch(
+        &self,
+        request: &SetAgentKnowledgeSwitchRequest,
+    ) -> Result<SetAgentKnowledgeSwitchResponse, CoreError> {
+        self.0.unary(
+            "polterware.local.v1.AgentRunService/SetAgentKnowledgeSwitch",
+            request,
+        )
     }
 
     pub fn list_mcp_sessions(

@@ -190,6 +190,67 @@ fn test_binary_init_apply_query_round_trip() {
 }
 
 #[test]
+fn test_binary_hook_honors_the_agents_own_switch() {
+    let harness = CliHarness::new();
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path().to_str().unwrap();
+    harness.must_run(
+        "",
+        &["init", "--id", "proj-hook", "--name", "Hook", "--path", root],
+    );
+    let input = json!({"cwd": root, "session_id": "s1"}).to_string();
+    let stop = |args: &[&str]| harness.must_run(&input, args);
+
+    // Every agent follows the global switch until it has its own.
+    assert!(stop(&["hook", "stop"]).contains("handoff"));
+    assert!(stop(&["hook", "stop", "--agent", "codex"]).contains(r#""decision":"block""#));
+    harness.must_run("", &["hooks", "disable", "stop"]);
+    assert!(stop(&["hook", "stop"]).trim().is_empty());
+    assert!(
+        stop(&["hook", "stop", "--agent", "codex"])
+            .trim()
+            .is_empty()
+    );
+
+    // Codex's own switch brings it back, and installs its hook; Claude Code's
+    // stays on the global one.
+    let out = harness.must_run("", &["setup", "knowledge", "on", "codex", "stop"]);
+    assert!(out.contains("codex stop on"), "{out}");
+    assert!(stop(&["hook", "stop", "--agent", "codex"]).contains(r#""decision":"block""#));
+    assert!(stop(&["hook", "stop"]).trim().is_empty());
+    let hooks = std::fs::read_to_string(harness.home.join(".codex/hooks.json")).unwrap();
+    assert!(hooks.contains("hook stop --agent codex"), "{hooks}");
+    let list: Value =
+        serde_json::from_str(&harness.must_run("", &["setup", "knowledge", "--json"])).unwrap();
+    let codex = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["agent"] == "codex")
+        .unwrap();
+    let switch = codex["switches"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["name"] == "stop")
+        .unwrap();
+    assert!(
+        switch["supported"] == true && switch["on"] == true && switch["installed"] == true,
+        "{switch}"
+    );
+
+    // Off for the agent takes its hook out of the file again.
+    harness.must_run("", &["setup", "knowledge", "off", "codex", "stop"]);
+    assert!(
+        stop(&["hook", "stop", "--agent", "codex"])
+            .trim()
+            .is_empty()
+    );
+    let hooks = std::fs::read_to_string(harness.home.join(".codex/hooks.json")).unwrap();
+    assert!(!hooks.contains("hook stop"), "{hooks}");
+}
+
+#[test]
 fn test_binary_brief_accepts_flags_before_or_after_the_target() {
     let harness = CliHarness::new();
     let root = tempfile::tempdir().unwrap();

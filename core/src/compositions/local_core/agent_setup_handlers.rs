@@ -31,20 +31,59 @@ pub fn routes() -> Vec<Route> {
             "/polterware.local.v1.AgentRunService/SetHookSwitch",
             set_hook_switch,
         ),
+        Route::unary(
+            "/polterware.local.v1.AgentRunService/SetAgentKnowledgeSwitch",
+            set_agent_knowledge_switch,
+        ),
     ]
 }
 
-fn hook_switches(core: &Core) -> sqlite::Result<Vec<local_v1::HookSwitch>> {
+fn policy(core: &Core) -> sqlite::Result<agentsetup::Policy> {
+    let store = core.store();
+    Ok(agentsetup::Policy::new(
+        store.hook_switches()?,
+        store.agent_hook_switches()?,
+    ))
+}
+
+/// The hook switches: the global values, or `agent`'s effective ones.
+fn hook_switches(core: &Core, agent: &str) -> sqlite::Result<Vec<local_v1::HookSwitch>> {
     let stored = core.store().hook_switches()?;
+    let policy = policy(core)?;
     Ok(agentsetup::HOOKS
         .iter()
         .map(|hook| local_v1::HookSwitch {
             name: hook.name.to_string(),
             label: hook.label.to_string(),
             note: hook.note.to_string(),
-            enabled: stored.get(hook.name).copied().unwrap_or(true),
+            enabled: if agent.trim().is_empty() {
+                stored.get(hook.name).copied().unwrap_or(true)
+            } else {
+                policy.enabled(agent, hook.name)
+            },
         })
         .collect())
+}
+
+fn mcp_state(agent: &str, binary: &str, db_dir: &str) -> String {
+    let Some(client) = agentsetup::find_mcp_client(agent) else {
+        return agentsetup::MCP_UNSUPPORTED.to_string();
+    };
+    let db = Path::new(db_dir).join("local.db");
+    match client.status(binary, &db.to_string_lossy()) {
+        Ok(status) => status.as_str().to_string(),
+        Err(_) => agentsetup::McpStatus::Unknown.as_str().to_string(),
+    }
+}
+
+fn session_hook(h: agentsetup::SessionHook) -> local_v1::SessionHook {
+    local_v1::SessionHook {
+        agent: h.agent,
+        on: h.on,
+        settings: h.settings,
+        command: h.command,
+        current: h.current,
+    }
 }
 
 fn setup_paths() -> Result<(PathBuf, String), ConnectError> {
@@ -57,10 +96,41 @@ fn setup_paths() -> Result<(PathBuf, String), ConnectError> {
 }
 
 fn build_setup(core: &Core, project_id: &str) -> Result<local_v1::AgentSetup, ConnectError> {
-    let hooks = hook_switches(core).map_err(internal)?;
+    let hooks = hook_switches(core, "").map_err(internal)?;
+    let policy = policy(core).map_err(internal)?;
     let (home, binary) = setup_paths()?;
     let db_dir = core.db_dir();
     let setup = agentsetup::read_setup(&home, &binary, Path::new(&db_dir));
+    let agent_knowledge = agentsetup::read_knowledge(&home, &setup, &policy)
+        .into_iter()
+        .map(|k| {
+            let mcp_state = if k.present {
+                mcp_state(&k.agent, &binary, &db_dir)
+            } else if agentsetup::find_mcp_client(&k.agent).is_some() {
+                agentsetup::McpStatus::NotInstalled.as_str().to_string()
+            } else {
+                k.mcp_state
+            };
+            local_v1::AgentKnowledge {
+                agent: k.agent,
+                present: k.present,
+                skill_state: k.skill_state,
+                mcp_state,
+                session_hook: k.session_hook.map(session_hook),
+                switches: k
+                    .switches
+                    .into_iter()
+                    .map(|s| local_v1::KnowledgeSwitch {
+                        name: s.name,
+                        label: s.label,
+                        supported: s.supported,
+                        on: s.on,
+                        installed: s.installed,
+                    })
+                    .collect(),
+            }
+        })
+        .collect();
     let mut root = String::new();
     if !project_id.is_empty() {
         root = wedge::first_checkout(&core.store(), project_id);
@@ -104,18 +174,9 @@ fn build_setup(core: &Core, project_id: &str) -> Result<local_v1::AgentSetup, Co
             enabled: setup.plugin.enabled,
             problem: setup.plugin.problem,
         }),
-        session_hooks: setup
-            .hooks
-            .into_iter()
-            .map(|h| local_v1::SessionHook {
-                agent: h.agent,
-                on: h.on,
-                settings: h.settings,
-                command: h.command,
-                current: h.current,
-            })
-            .collect(),
+        session_hooks: setup.hooks.into_iter().map(session_hook).collect(),
         agents: setup.agents,
+        agent_knowledge,
     })
 }
 
@@ -166,15 +227,41 @@ pub fn set_hook_switch(
     core.store()
         .set_hook_switch(&request.message.name, request.message.enabled)
         .map_err(internal)?;
-    let hooks = hook_switches(&core).map_err(internal)?;
+    let hooks = hook_switches(&core, "").map_err(internal)?;
     Ok(local_v1::SetHookSwitchResponse { hooks })
+}
+
+/// Sets one knowledge switch for one agent and installs or removes the hook in
+/// the agent's own file, then returns the updated setup.
+pub fn set_agent_knowledge_switch(
+    core: Arc<Core>,
+    request: ConnectRequest<local_v1::SetAgentKnowledgeSwitchRequest>,
+) -> Result<local_v1::SetAgentKnowledgeSwitchResponse, ConnectError> {
+    let m = &request.message;
+    let (home, binary) = setup_paths()?;
+    let db_dir = core.db_dir();
+    agentsetup::apply_knowledge(
+        &home,
+        &binary,
+        Path::new(&db_dir),
+        &m.agent,
+        &m.name,
+        m.enabled,
+    )
+    .map_err(|e| invalid(e.to_string()))?;
+    core.store()
+        .set_agent_hook_switch(&m.agent, &m.name, m.enabled)
+        .map_err(internal)?;
+    Ok(local_v1::SetAgentKnowledgeSwitchResponse {
+        setup: Some(build_setup(&core, &m.project_id)?),
+    })
 }
 
 pub fn list_hook_switches(
     core: Arc<Core>,
-    _request: ConnectRequest<local_v1::ListHookSwitchesRequest>,
+    request: ConnectRequest<local_v1::ListHookSwitchesRequest>,
 ) -> Result<local_v1::ListHookSwitchesResponse, ConnectError> {
-    let hooks = hook_switches(&core).map_err(internal)?;
+    let hooks = hook_switches(&core, &request.message.agent).map_err(internal)?;
     Ok(local_v1::ListHookSwitchesResponse { hooks })
 }
 
@@ -238,6 +325,142 @@ mod tests {
                 hook.name,
                 hook.enabled
             );
+        }
+    }
+
+    fn listed(harness: &Harness, agent: &str) -> Vec<(String, bool)> {
+        list_hook_switches(
+            Arc::clone(&harness.core),
+            request(local_v1::ListHookSwitchesRequest {
+                agent: agent.to_string(),
+            }),
+        )
+        .expect("list")
+        .hooks
+        .into_iter()
+        .map(|h| (h.name, h.enabled))
+        .collect()
+    }
+
+    fn enabled(switches: &[(String, bool)], name: &str) -> bool {
+        switches
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, on)| *on)
+            .expect("switch")
+    }
+
+    #[test]
+    fn an_agents_switch_overrides_the_global_one_and_moves_its_hook() {
+        let _lock = lock_env();
+        let home = tempfile::tempdir().expect("temp home");
+        let bin = tempfile::tempdir().expect("temp bin");
+        let binary = bin.path().join("polterware");
+        fs::write(&binary, "#!/bin/sh\nexit 0\n").expect("write binary");
+        fs::set_permissions(&binary, fs::Permissions::from_mode(0o755)).expect("chmod binary");
+        let _home_guard = EnvGuard::set("HOME", home.path());
+        let _path_guard = EnvGuard::set("PATH", bin.path());
+        let _bin_guard = EnvGuard::set("POLTERWARE_BIN", &binary);
+        let _claude_guard = EnvGuard::set("CLAUDE_CONFIG_DIR", "");
+        let _codex_guard = EnvGuard::set("CODEX_HOME", "");
+        let _xdg_guard = EnvGuard::set("XDG_CONFIG_HOME", "");
+        let harness = Harness::start();
+        let set = |agent: &str, name: &str, on: bool| {
+            set_agent_knowledge_switch(
+                Arc::clone(&harness.core),
+                request(local_v1::SetAgentKnowledgeSwitchRequest {
+                    agent: agent.to_string(),
+                    name: name.to_string(),
+                    enabled: on,
+                    project_id: String::new(),
+                }),
+            )
+        };
+
+        for agent in ["", "claude", "codex", "gemini"] {
+            assert!(
+                listed(&harness, agent).iter().all(|(_, on)| *on),
+                "{agent:?} starts on"
+            );
+        }
+
+        // No entry for an agent: it follows the global value.
+        set_hook_switch(
+            Arc::clone(&harness.core),
+            request(local_v1::SetHookSwitchRequest {
+                name: "stop".to_string(),
+                enabled: false,
+            }),
+        )
+        .expect("global off");
+        assert!(!enabled(&listed(&harness, "codex"), "stop"));
+        assert!(!enabled(&listed(&harness, ""), "stop"));
+
+        // The agent's own entry wins, for that agent alone.
+        let setup = set("codex", "stop", true)
+            .expect("codex stop on")
+            .setup
+            .expect("setup");
+        assert!(enabled(&listed(&harness, "codex"), "stop"));
+        assert!(!enabled(&listed(&harness, "gemini"), "stop"));
+        assert!(!enabled(&listed(&harness, "claude"), "stop"));
+        assert!(!enabled(&listed(&harness, ""), "stop"));
+        assert!(
+            home.path().join(".codex/hooks.json").exists(),
+            "its hook is in Codex's own file"
+        );
+
+        // The report: every hook agent, each switch with its three flags.
+        assert_eq!(setup.agent_knowledge.len(), agentsetup::HOOK_AGENTS.len());
+        let agents: Vec<&str> = setup
+            .agent_knowledge
+            .iter()
+            .map(|a| a.agent.as_str())
+            .collect();
+        assert_eq!(agents, agentsetup::HOOK_AGENTS);
+        let codex = setup
+            .agent_knowledge
+            .iter()
+            .find(|a| a.agent == "codex")
+            .expect("codex");
+        assert!(codex.present, "its folder exists now: {codex:?}");
+        assert_eq!(codex.skill_state, "missing");
+        let names: Vec<&str> = codex.switches.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, ["status", "stop", "lint", "context", "session"]);
+        let switch = |name: &str| {
+            codex
+                .switches
+                .iter()
+                .find(|s| s.name == name)
+                .expect("switch")
+        };
+        assert!(switch("stop").supported && switch("stop").on && switch("stop").installed);
+        assert!(switch("lint").supported && switch("lint").on && !switch("lint").installed);
+        assert!(!switch("session").supported, "Codex has no SessionEnd");
+        let gemini = setup
+            .agent_knowledge
+            .iter()
+            .find(|a| a.agent == "gemini")
+            .expect("gemini");
+        assert!(!gemini.present && !gemini.switches[1].on, "{gemini:?}");
+        assert_eq!(gemini.mcp_state, "unsupported");
+
+        // Off for the agent removes its hook entry.
+        let setup = set("codex", "stop", false)
+            .expect("codex stop off")
+            .setup
+            .expect("setup");
+        let stop = setup
+            .agent_knowledge
+            .iter()
+            .find(|a| a.agent == "codex")
+            .and_then(|a| a.switches.iter().find(|s| s.name == "stop"))
+            .expect("stop");
+        assert!(!stop.on && !stop.installed, "{stop:?}");
+        assert!(!enabled(&listed(&harness, "codex"), "stop"));
+
+        for (agent, name) in [("nope", "stop"), ("codex", "nope"), ("codex", "session")] {
+            assert!(set(agent, name, true).is_err(), "{agent} {name}");
         }
     }
 

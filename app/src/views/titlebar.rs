@@ -302,7 +302,7 @@ pub fn titlebar(
                 .items_center()
                 .gap(px(tw(1.0)))
                 .child(commander)
-                .child(settings),
+                .when(!in_project, |row| row.child(settings)),
         )
 }
 

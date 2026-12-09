@@ -119,4 +119,24 @@ pub fn sidebar(state: &Entity<AppState>, cx: &App) -> impl IntoElement + use<> {
                 .child(group("Now", &Section::NOW, false))
                 .child(group("Project", &Section::PROJECT, true)),
         )
+        .child(
+            div().px(px(theme.space_2)).pb(px(theme.space_1)).child(
+                SidebarItem::new("sidebar-app-settings", "Settings")
+                    .icon(Icon::Settings)
+                    .footer()
+                    .active(
+                        app.settings_tab()
+                            .is_some_and(|tab| tab.scope() == SettingsScope::App),
+                    )
+                    .on_click({
+                        let state = state.clone();
+                        move |_, cx| {
+                            state.update(cx, |state, cx| {
+                                state.open_settings(SettingsTab::Agents, cx);
+                                cx.notify();
+                            });
+                        }
+                    }),
+            ),
+        )
 }

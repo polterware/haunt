@@ -16,6 +16,10 @@ use super::server::{Core, internal, invalid};
 pub fn routes() -> Vec<Route> {
     vec![
         Route::unary(
+            "/polterware.local.v1.AgentRunService/SetAgentLevel",
+            set_agent_level,
+        ),
+        Route::unary(
             "/polterware.local.v1.AgentRunService/GetAgentSetup",
             get_agent_setup,
         ),
@@ -95,12 +99,17 @@ fn setup_paths() -> Result<(PathBuf, String), ConnectError> {
     Ok((home, binary))
 }
 
+fn effective_level(stored: Option<&str>, installed: bool) -> &str {
+    stored.unwrap_or(if installed { "context" } else { "off" })
+}
+
 fn build_setup(core: &Core, project_id: &str) -> Result<local_v1::AgentSetup, ConnectError> {
     let hooks = hook_switches(core, "").map_err(internal)?;
     let policy = policy(core).map_err(internal)?;
     let (home, binary) = setup_paths()?;
     let db_dir = core.db_dir();
     let setup = agentsetup::read_setup(&home, &binary, Path::new(&db_dir));
+    let levels = core.store().agent_levels().map_err(internal)?;
     let agent_knowledge = agentsetup::read_knowledge(&home, &setup, &policy)
         .into_iter()
         .map(|k| {
@@ -111,7 +120,18 @@ fn build_setup(core: &Core, project_id: &str) -> Result<local_v1::AgentSetup, Co
             } else {
                 k.mcp_state
             };
+            let installed = k.switches.iter().any(|s| s.installed);
+            let level =
+                effective_level(levels.get(&k.agent).map(String::as_str), installed).to_string();
+            let guard = match agentsetup::agent_hook_for(&home, &k.agent, "guard") {
+                None => "unsupported",
+                Some(h) if !h.registered().is_empty() => "installed",
+                Some(_) => "not_installed",
+            }
+            .to_string();
             local_v1::AgentKnowledge {
+                level,
+                guard,
                 agent: k.agent,
                 present: k.present,
                 skill_state: k.skill_state,
@@ -240,13 +260,15 @@ pub fn set_agent_knowledge_switch(
     let m = &request.message;
     let (home, binary) = setup_paths()?;
     let db_dir = core.db_dir();
+    let level = core.store().agent_levels().map_err(internal)?;
+    let enabled = m.enabled && level.get(&m.agent).is_none_or(|value| value != "off");
     agentsetup::apply_knowledge(
         &home,
         &binary,
         Path::new(&db_dir),
         &m.agent,
         &m.name,
-        m.enabled,
+        enabled,
     )
     .map_err(|e| invalid(e.to_string()))?;
     core.store()
@@ -257,12 +279,121 @@ pub fn set_agent_knowledge_switch(
     })
 }
 
+/// Applies one guidance level and records it after the installation succeeds.
+pub fn set_agent_level(
+    core: Arc<Core>,
+    request: ConnectRequest<local_v1::SetAgentLevelRequest>,
+) -> Result<local_v1::SetAgentLevelResponse, ConnectError> {
+    let m = &request.message;
+    if !agentsetup::HOOK_AGENTS.contains(&m.agent.as_str())
+        || !["off", "context", "spec"].contains(&m.level.as_str())
+    {
+        return Err(invalid("unknown agent or level"));
+    }
+    let (home, binary) = setup_paths()?;
+    let db_dir = core.db_dir();
+    let state_dir = Path::new(&db_dir);
+    let on = m.level != "off";
+    let policy = policy(&core).map_err(internal)?;
+    if m.agent == "claude" {
+        let report = agentsetup::read_setup(&home, &binary, state_dir);
+        if on && report.plugin.state != agentsetup::CURRENT {
+            agentsetup::install_plugin(&db_dir).map_err(internal)?;
+        } else if !on
+            && report.plugin.state != agentsetup::NO_CLAUDE
+            && report.plugin.state != agentsetup::MISSING
+        {
+            agentsetup::remove_plugin(&db_dir).map_err(internal)?;
+        }
+    }
+    for hook in agentsetup::HOOKS {
+        if agentsetup::knowledge_supported(&m.agent, hook.name) {
+            agentsetup::apply_knowledge(
+                &home,
+                &binary,
+                state_dir,
+                &m.agent,
+                hook.name,
+                on && policy.enabled(&m.agent, hook.name),
+            )
+            .map_err(internal)?;
+        }
+    }
+    if let Some(hook) = agentsetup::agent_hook_for(&home, &m.agent, "guard") {
+        if m.level == "spec" {
+            hook.install(&binary)
+        } else {
+            hook.uninstall()
+        }
+        .map_err(internal)?;
+    }
+    // The legacy shared skill is visible to every agent. Move its existing
+    // readers to their own folders before removing it for one agent.
+    let folders = agentsetup::folders(&home);
+    if m.agent != "claude" {
+        let shared = folders
+            .iter()
+            .find(|f| !f.extra && f.agents.iter().any(|a| a == &m.agent));
+        if !on {
+            if let Some(shared) = shared.filter(|f| agentsetup::is_skill_installed(&f.dir)) {
+                for other in &shared.agents {
+                    if other == &m.agent {
+                        continue;
+                    }
+                    if let Some(folder) = folders
+                        .iter()
+                        .find(|f| f.extra && f.agents.iter().any(|a| a == other))
+                    {
+                        if !agentsetup::is_skill_installed(&folder.dir) {
+                            agentsetup::install_skill_dir(&folder.dir, false).map_err(internal)?;
+                        }
+                    }
+                }
+                agentsetup::remove_skill_dir(&shared.dir).map_err(internal)?;
+            }
+        }
+        if let Some(folder) = folders
+            .iter()
+            .find(|f| f.extra && f.agents.iter().any(|a| a == &m.agent))
+        {
+            if on {
+                agentsetup::install_skill_dir(&folder.dir, true).map_err(internal)?;
+            } else {
+                agentsetup::remove_skill_dir(&folder.dir).map_err(internal)?;
+            }
+        }
+    } else if !on {
+        agentsetup::remove_skill(&home, "claude").map_err(internal)?;
+    }
+    if let Some(client) = agentsetup::find_mcp_client(&m.agent) {
+        let db = state_dir.join("local.db");
+        let db = db.to_string_lossy();
+        let status = client.status(&binary, &db).map_err(internal)?;
+        if on && status != agentsetup::McpStatus::NotInstalled {
+            agentsetup::configure_mcp(&client, &binary, &db).map_err(internal)?;
+        } else if !on && status == agentsetup::McpStatus::Configured {
+            client.remove().map_err(internal)?;
+        }
+    }
+    core.store()
+        .set_agent_level(&m.agent, &m.level)
+        .map_err(internal)?;
+    Ok(local_v1::SetAgentLevelResponse {
+        setup: Some(build_setup(&core, &m.project_id)?),
+    })
+}
+
 pub fn list_hook_switches(
     core: Arc<Core>,
     request: ConnectRequest<local_v1::ListHookSwitchesRequest>,
 ) -> Result<local_v1::ListHookSwitchesResponse, ConnectError> {
     let hooks = hook_switches(&core, &request.message.agent).map_err(internal)?;
-    Ok(local_v1::ListHookSwitchesResponse { hooks })
+    let levels = core.store().agent_levels().map_err(internal)?;
+    let level = levels
+        .get(&request.message.agent)
+        .cloned()
+        .unwrap_or_else(|| "context".into());
+    Ok(local_v1::ListHookSwitchesResponse { hooks, level })
 }
 
 #[cfg(test)]
@@ -279,6 +410,14 @@ mod tests {
             headers: HeaderMap::new(),
             message,
         }
+    }
+
+    #[test]
+    fn levels_default_from_installed_hooks() {
+        assert_eq!(effective_level(None, true), "context");
+        assert_eq!(effective_level(None, false), "off");
+        assert_eq!(effective_level(Some("spec"), false), "spec");
+        assert_eq!(effective_level(Some("off"), true), "off");
     }
 
     #[test]

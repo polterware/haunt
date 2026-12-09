@@ -41,14 +41,14 @@ use super::local_v1::{
     SaveProjectResponse, SaveProjectSettingsRequest, SaveProjectSettingsResponse,
     SaveSavedFilterRequest, SaveSavedFilterResponse, SearchKnowledgeRequest,
     SearchKnowledgeResponse, SetAgentKnowledgeSwitchRequest, SetAgentKnowledgeSwitchResponse,
-    SetAgentsSyncRequest, SetAgentsSyncResponse, SetCanvasArchivedRequest,
-    SetCanvasArchivedResponse, SetHookSwitchRequest, SetHookSwitchResponse,
-    SetKnowledgeArchivedRequest, SetKnowledgeArchivedResponse, SetScopeRequest, SetScopeResponse,
-    ShutdownRequest, ShutdownResponse, StartHostAgentRunRequest, StartHostAgentRunResponse,
-    UnlinkTaskCommitRequest, UnlinkTaskCommitResponse, UpdateCanvasRequest, UpdateCanvasResponse,
-    UpdateMilestoneRequest, UpdateMilestoneResponse, VerifyFeatureRequest, VerifyFeatureResponse,
-    WatchChangesRequest, WatchChangesResponse, WriteHandoffRequest, WriteHandoffResponse,
-    WriteRuleRequest, WriteRuleResponse,
+    SetAgentLevelRequest, SetAgentLevelResponse, SetAgentsSyncRequest, SetAgentsSyncResponse,
+    SetCanvasArchivedRequest, SetCanvasArchivedResponse, SetHookSwitchRequest,
+    SetHookSwitchResponse, SetKnowledgeArchivedRequest, SetKnowledgeArchivedResponse,
+    SetScopeRequest, SetScopeResponse, ShutdownRequest, ShutdownResponse, StartHostAgentRunRequest,
+    StartHostAgentRunResponse, UnlinkTaskCommitRequest, UnlinkTaskCommitResponse,
+    UpdateCanvasRequest, UpdateCanvasResponse, UpdateMilestoneRequest, UpdateMilestoneResponse,
+    VerifyFeatureRequest, VerifyFeatureResponse, WatchChangesRequest, WatchChangesResponse,
+    WriteHandoffRequest, WriteHandoffResponse, WriteRuleRequest, WriteRuleResponse,
 };
 
 impl Core {
@@ -117,6 +117,14 @@ impl Core {
 pub struct AgentRunService<'a>(&'a Core);
 
 impl AgentRunService<'_> {
+    pub fn set_agent_level(
+        &self,
+        request: &SetAgentLevelRequest,
+    ) -> Result<SetAgentLevelResponse, CoreError> {
+        self.0
+            .unary("polterware.local.v1.AgentRunService/SetAgentLevel", request)
+    }
+
     pub fn get_agent_setup(
         &self,
         request: &GetAgentSetupRequest,

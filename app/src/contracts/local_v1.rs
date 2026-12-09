@@ -101,6 +101,73 @@ pub struct ProjectChange {
     pub payload_json: String,
     #[serde(rename = "createdAt")]
     pub created_at: String,
+    /// conversation_id and conversation_title name the Dispatch conversation the
+    /// run belongs to; both are empty for work outside Dispatch.
+    #[serde(rename = "conversationId")]
+    pub conversation_id: String,
+    #[serde(rename = "conversationTitle")]
+    pub conversation_title: String,
+}
+
+/// ConversationRecord is one record a Dispatch conversation's runs touched:
+/// a card, milestone, canvas, doc, Rule, or Structure node.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ConversationRecord {
+    /// kind is card, milestone, canvas, doc, rule, or node.
+    pub kind: String,
+    pub id: String,
+    pub slug: String,
+    pub title: String,
+    #[serde(rename = "projectId")]
+    pub project_id: String,
+    pub archived: bool,
+    pub removed: bool,
+    #[serde(rename = "lastTouchedAt")]
+    pub last_touched_at: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ListConversationRecordsRequest {
+    #[serde(rename = "conversationId")]
+    pub conversation_id: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ListConversationRecordsResponse {
+    pub records: Vec<ConversationRecord>,
+}
+
+/// RecordConversation is one Dispatch conversation whose runs touched a record.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RecordConversation {
+    #[serde(rename = "conversationId")]
+    pub conversation_id: String,
+    #[serde(rename = "conversationTitle")]
+    pub conversation_title: String,
+    #[serde(rename = "dispatchRunId")]
+    pub dispatch_run_id: String,
+    #[serde(rename = "lastTouchedAt")]
+    pub last_touched_at: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ListRecordConversationsRequest {
+    #[serde(rename = "projectId")]
+    pub project_id: String,
+    /// kind is card, milestone, canvas, doc, rule, or node.
+    pub kind: String,
+    pub id: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ListRecordConversationsResponse {
+    pub conversations: Vec<RecordConversation>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

@@ -43,6 +43,7 @@ use crate::contracts::{KnowledgeItem, Rule, StructureNode};
 use crate::format::{archive_date, format_instant};
 use crate::state::{AppState, ComposeRequest, Knowledge, KnowledgeTab, Load};
 use crate::views::core_status::core_status;
+use crate::views::dispatch_links;
 use crate::views::knowledge_page::KnowledgePage;
 use crate::views::scope::{ScopeFilter, clear_page, set_page_fields};
 
@@ -477,6 +478,15 @@ impl KnowledgeView {
         let page = cx.new(|cx| KnowledgePage::new(state.clone(), cx));
         let composer = cx.new(Composer::new);
         cx.subscribe(&composer, Self::composed).detach();
+        // A Rule's "Made in Dispatch" row reads the state's conversation cache,
+        // which lands a moment after the Composer opens.
+        cx.observe(&state, {
+            let composer = composer.clone();
+            move |_, _, cx| {
+                composer.update(cx, |_, cx| cx.notify());
+            }
+        })
+        .detach();
         let archived = cx.new(|cx| {
             ArchivedList::new("knowledge-archived-docs", Icon::FileText, cx).gutters(TABLE_INSET)
         });
@@ -558,8 +568,24 @@ impl KnowledgeView {
         );
         self.compose = Some(compose);
         let properties = self.context_properties(&knowledge.nodes);
+        let rule_link = match (self.compose.clone(), rule) {
+            (Some(Compose::Rule(Some(id))), Some(_)) => Some(id),
+            _ => None,
+        };
+        let state = self.state.clone();
         self.composer.update(cx, |composer, cx| {
             composer.open(spec, properties, window, cx);
+            match rule_link {
+                Some(id) => {
+                    dispatch_links::ensure(&state, "rule", &id, cx);
+                    let state = state.clone();
+                    composer.set_body(Some(Rc::new(move |_, cx| {
+                        dispatch_links::record_row(&state, "rule", &id, cx)
+                            .unwrap_or_else(|| div().into_any_element())
+                    })));
+                }
+                None => composer.set_body(None),
+            }
         });
     }
 

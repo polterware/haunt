@@ -31,7 +31,7 @@ mod store;
 mod structure;
 mod work;
 
-pub use agent_run::{ChangeRow, change_limit};
+pub use agent_run::{ChangeRow, ConversationRecord, RecordConversation, change_limit};
 pub use scope::*;
 pub use store::*;
 
@@ -161,6 +161,8 @@ mod tests {
             summary: "summary".to_string(),
             payload_json: "{}".to_string(),
             created_at: time::OffsetDateTime::UNIX_EPOCH,
+            conversation_id: String::new(),
+            conversation_title: String::new(),
         };
         assert_eq!(row.step_id, "step");
         assert_eq!(change_limit(0), 50);

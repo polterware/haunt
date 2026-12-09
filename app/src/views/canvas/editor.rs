@@ -61,6 +61,7 @@ use crate::canvas::document::{Doc, Selection, update_node};
 use crate::canvas::references::{StoreEntity, build_ref};
 use crate::contracts::{Canvas, CanvasTypeDefinition};
 use crate::state::{AppState, CanvasPatch, OpenCanvas};
+use crate::views::dispatch_links;
 
 /// How long an edit waits before it saves.
 const SAVE_DELAY: Duration = Duration::from_millis(500);
@@ -1337,6 +1338,15 @@ impl CanvasEditor {
         let theme = *Theme::global(cx);
         let view = cx.entity().downgrade();
         let back = view.clone();
+        let canvas_id = self
+            .state
+            .read(cx)
+            .open_canvas()
+            .map(|open| open.canvas.id.clone());
+        let links = canvas_id.as_deref().map(|id| {
+            dispatch_links::ensure(&self.state, "canvas", id, cx);
+            dispatch_links::record_row(&self.state, "canvas", id, cx)
+        });
         let left = div()
             .flex_none()
             .flex()
@@ -1357,7 +1367,8 @@ impl CanvasEditor {
                     .w(px(224.0))
                     .text_size(px(15.0))
                     .child(self.name_input.clone()),
-            );
+            )
+            .children(links.flatten());
         let right = div()
             .flex_none()
             .flex()

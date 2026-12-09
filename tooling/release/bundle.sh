@@ -48,6 +48,14 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleDisplayName</key><string>$PRODUCT</string>
   <key>CFBundleExecutable</key><string>$PRODUCT</string>
   <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleURLName</key><string>com.polterware.haunt</string>
+      <key>CFBundleURLSchemes</key>
+      <array><string>haunt</string></array>
+    </dict>
+  </array>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
   <key>CFBundleVersion</key><string>$SOURCE_DATE_EPOCH</string>
   <key>CFBundleIconName</key><string>polterware</string>

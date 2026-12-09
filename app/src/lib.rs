@@ -5,6 +5,7 @@ pub mod app;
 pub mod canvas;
 pub mod client;
 pub mod contracts;
+pub mod deeplink;
 pub mod dispatch;
 pub mod format;
 pub mod mcp;
@@ -35,7 +36,15 @@ pub fn run() {
     let app = Application::new().with_assets(IconAssets);
     // A click on the Dock icon brings back the window that closing hid.
     app.on_reopen(|cx| cx.activate(true));
-    app.run(|cx: &mut App| {
+    // `haunt://` links arrive at launch and while running; the window reads them
+    // once it exists, so one that comes first waits in the channel.
+    let (link_tx, link_rx) = smol::channel::unbounded::<String>();
+    app.on_open_urls(move |urls| {
+        for url in urls {
+            let _ = link_tx.try_send(url);
+        }
+    });
+    app.run(move |cx: &mut App| {
         let icon = prefs::app_icon(&prefs::user_data_dir());
         app_icon::apply(icon.override_png(), prefs::AppIcon::Default.png());
         cx.activate(true);
@@ -114,7 +123,7 @@ pub fn run() {
                 cx.hide();
                 false
             });
-            cx.new(|cx| app::AppView::new(window, cx))
+            cx.new(|cx| app::AppView::new(window, cx, link_rx.clone()))
         })
         .expect("failed to open GPUI window");
     });

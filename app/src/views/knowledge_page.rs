@@ -33,6 +33,7 @@ use crate::contracts::{KnowledgeItem, ProjectChange, StructureNode};
 use crate::format::{document_ago, now_seconds};
 use crate::state::{AppState, Load};
 use crate::views::activity::{actor_icon, actor_kind};
+use crate::views::dispatch_links;
 use crate::views::knowledge::context_property;
 
 /// `createDocumentAutosave`'s debounce.
@@ -451,6 +452,7 @@ impl Render for KnowledgePage {
             window,
             cx,
         );
+        dispatch_links::ensure(&self.state, "doc", &item.id, cx);
         let properties: Vec<AnyElement> = vec![self.context_row(cx)];
         let mut document = DocumentPage::new("knowledge-page")
             .scroll_locked(self.body.read(cx).slash_open())
@@ -475,6 +477,7 @@ impl Render for KnowledgePage {
                     .mb(px(8.0))
                     .child(self.title.clone()),
             )
+            .children(dispatch_links::record_row(&self.state, "doc", &item.id, cx))
             .child(self.body.clone())
             .children(self.activity(&item.id, cx));
         {

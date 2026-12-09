@@ -119,6 +119,8 @@ fn dispatch_row(event: &DispatchRunEvent) -> ProjectChange {
         },
         payload_json: "{}".into(),
         created_at: event.at.clone(),
+        conversation_id: String::new(),
+        conversation_title: String::new(),
     }
 }
 
@@ -236,6 +238,11 @@ fn run_line(change: &ProjectChange) -> Option<String> {
     (!line.is_empty() && change.run_task != change.summary).then(|| line.to_string())
 }
 
+/// Whether the row shows a second line: the run's task or a Dispatch conversation.
+fn has_second_line(change: &ProjectChange) -> bool {
+    run_line(change).is_some() || !change.conversation_id.is_empty()
+}
+
 /// The Actor column: the agent's label, else Human or Agent.
 fn actor_label(change: &ProjectChange) -> String {
     if !change.agent_label.is_empty() {
@@ -245,6 +252,43 @@ fn actor_label(change: &ProjectChange) -> String {
     } else {
         "Agent".into()
     }
+}
+
+/// The Dispatch conversation a change's run belongs to, when it has one: the
+/// link under its actor opens the conversation in Dispatch.
+fn conversation_link(change: &ProjectChange, cx: &App) -> Option<AnyElement> {
+    if change.conversation_id.is_empty() {
+        return None;
+    }
+    let theme = Theme::global(cx);
+    let title = if change.conversation_title.is_empty() {
+        change.conversation_id.clone()
+    } else {
+        change.conversation_title.clone()
+    };
+    let url = dispatch::conversation_url(&change.conversation_id);
+    Some(
+        div()
+            .id(SharedString::from(format!(
+                "activity-conversation-{}",
+                change.step_id
+            )))
+            .max_w(px(160.0))
+            .overflow_hidden()
+            .whitespace_nowrap()
+            .text_ellipsis()
+            .text_size(px(11.0))
+            .line_height(px(TASK_LINE))
+            .text_color(theme.color_text_muted)
+            .cursor_pointer()
+            .hover(|style| style.text_color(theme.color_text_secondary))
+            .on_click(move |_, _, cx| {
+                cx.stop_propagation();
+                dispatch::open_in_dispatch(&url, cx);
+            })
+            .child(format!("Dispatch \u{00b7} {title}"))
+            .into_any_element(),
+    )
 }
 
 /// `personInitials`.
@@ -1023,10 +1067,17 @@ fn activity_table(
         vec![
             title,
             div()
-                .text_size(px(12.5))
-                .text_color(theme.color_text_secondary)
-                .whitespace_nowrap()
-                .child(actor_label(change))
+                .flex()
+                .flex_col()
+                .min_w(px(0.0))
+                .child(
+                    div()
+                        .text_size(px(12.5))
+                        .text_color(theme.color_text_secondary)
+                        .whitespace_nowrap()
+                        .child(actor_label(change)),
+                )
+                .children(conversation_link(change, cx))
                 .into_any_element(),
             chip_rounded(
                 run_status(change).to_string(),
@@ -1054,6 +1105,23 @@ fn activity_table(
                 + tw(2.5)
                 + text_width(first_line(&change.summary), normal.clone(), 12.5, window);
             let actor = text_width(&actor_label(change), normal.clone(), 12.5, window);
+            let conversation = if change.conversation_id.is_empty() {
+                0.0
+            } else {
+                let title = if change.conversation_title.is_empty() {
+                    &change.conversation_id
+                } else {
+                    &change.conversation_title
+                };
+                text_width(
+                    &format!("Dispatch \u{00b7} {title}"),
+                    normal.clone(),
+                    11.0,
+                    window,
+                )
+                .min(160.0)
+            };
+            let actor = actor.max(conversation);
             // The chip: its 1px frame and 9px padding each side around 11px/500 text.
             let chip = 2.0 * 10.0 + text_width(run_status(change), medium.clone(), 11.0, window);
             let when = text_width(
@@ -1070,7 +1138,7 @@ fn activity_table(
     })
     .row_height(ROW)
     .row_heights(move |row| {
-        if tall.get(row).and_then(run_line).is_some() {
+        if tall.get(row).is_some_and(has_second_line) {
             TWO_LINE_ROW
         } else {
             ROW

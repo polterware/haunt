@@ -27,6 +27,14 @@ pub fn routes() -> Vec<Route> {
             "/polterware.local.v1.AgentRunService/ListChanges",
             list_changes,
         ),
+        Route::unary(
+            "/polterware.local.v1.AgentRunService/ListConversationRecords",
+            list_conversation_records,
+        ),
+        Route::unary(
+            "/polterware.local.v1.AgentRunService/ListRecordConversations",
+            list_record_conversations,
+        ),
     ]
 }
 
@@ -124,6 +132,68 @@ fn is_unknown_run(err: &sqlite::Error) -> bool {
     matches!(err, sqlite::Error::AgentRun(agentrun::Error::UnknownRun))
 }
 
+pub fn list_conversation_records(
+    core: Arc<Core>,
+    request: ConnectRequest<local_v1::ListConversationRecordsRequest>,
+) -> Result<local_v1::ListConversationRecordsResponse, ConnectError> {
+    let conversation_id = request.message.conversation_id.trim();
+    if conversation_id.is_empty() {
+        return Err(invalid("conversation id is required"));
+    }
+    let records = core
+        .store()
+        .list_conversation_records(conversation_id)
+        .map_err(internal)?;
+    Ok(local_v1::ListConversationRecordsResponse {
+        records: records.iter().map(conversation_record_proto).collect(),
+    })
+}
+
+pub fn list_record_conversations(
+    core: Arc<Core>,
+    request: ConnectRequest<local_v1::ListRecordConversationsRequest>,
+) -> Result<local_v1::ListRecordConversationsResponse, ConnectError> {
+    let msg = request.message;
+    if msg.project_id.is_empty() || msg.kind.is_empty() || msg.id.is_empty() {
+        return Err(invalid("project id, kind, and id are required"));
+    }
+    let conversations = core
+        .store()
+        .list_record_conversations(&msg.project_id, &msg.kind, &msg.id)
+        .map_err(|err| match err {
+            sqlite::Error::Message(message) => invalid(message),
+            other => internal(other),
+        })?;
+    Ok(local_v1::ListRecordConversationsResponse {
+        conversations: conversations
+            .iter()
+            .map(record_conversation_proto)
+            .collect(),
+    })
+}
+
+fn conversation_record_proto(record: &sqlite::ConversationRecord) -> local_v1::ConversationRecord {
+    local_v1::ConversationRecord {
+        kind: record.kind.clone(),
+        id: record.id.clone(),
+        slug: record.slug.clone(),
+        title: record.title.clone(),
+        project_id: record.project_id.clone(),
+        archived: record.archived,
+        removed: record.removed,
+        last_touched_at: format_rfc3339(record.last_touched_at),
+    }
+}
+
+fn record_conversation_proto(record: &sqlite::RecordConversation) -> local_v1::RecordConversation {
+    local_v1::RecordConversation {
+        conversation_id: record.conversation_id.clone(),
+        conversation_title: record.conversation_title.clone(),
+        dispatch_run_id: record.dispatch_run_id.clone(),
+        last_touched_at: format_rfc3339(record.last_touched_at),
+    }
+}
+
 pub fn agent_run_proto(run: &agentrun::Run) -> local_v1::AgentRun {
     let mut actor_kind = run.actor_kind.clone();
     if actor_kind.is_empty() {
@@ -164,6 +234,8 @@ pub fn change_proto(row: &sqlite::ChangeRow) -> local_v1::ProjectChange {
         summary: row.summary.clone(),
         payload_json: row.payload_json.clone(),
         created_at: format_rfc3339(row.created_at),
+        conversation_id: row.conversation_id.clone(),
+        conversation_title: row.conversation_title.clone(),
     }
 }
 
@@ -258,6 +330,75 @@ mod tests {
             reply.json()["message"],
             serde_json::Value::String("invalid actor kind: \"robot\"".to_string())
         );
+    }
+
+    #[test]
+    fn conversation_resources_answer_over_connect() {
+        let harness = Harness::start();
+        let project_id = {
+            let store = harness.core.store();
+            let project = crate::compositions::wedge::init_project(
+                &store,
+                crate::compositions::wedge::InitInput {
+                    name: "Links".to_string(),
+                    ..crate::compositions::wedge::InitInput::default()
+                },
+            )
+            .expect("project");
+            project.id
+        };
+        let run = {
+            let store = harness.core.store();
+            store
+                .db
+                .execute(
+                    r#"INSERT INTO work_cards(id,project_id,slug,title,created_at,updated_at)
+				VALUES('card-1',?1,'link-card','Link card','t','t')"#,
+                    rusqlite::params![project_id],
+                )
+                .expect("card");
+            let mut run = agentrun::start(&project_id, "Link work", "dispatch", None).expect("run");
+            run.conversation_id = "conv-1".to_string();
+            run.conversation_title = "Link the apps".to_string();
+            run.dispatch_run_id = "run-1".to_string();
+            store.create_agent_run(run.clone()).expect("save run");
+            store
+                .db
+                .execute(
+                    r#"INSERT INTO change_ops(id,project_id,agent_run_id,batch_id,entity,entity_id,op,created_at)
+				VALUES('op-1',?1,?2,'b','card','card-1','update','2026-01-01T00:00:00Z')"#,
+                    rusqlite::params![project_id, run.id],
+                )
+                .expect("change");
+            run
+        };
+        let records = core_call::<local_v1::ListConversationRecordsResponse>(
+            &harness,
+            "/polterware.local.v1.AgentRunService/ListConversationRecords",
+            "{\"conversationId\":\"conv-1\"}",
+        );
+        assert_eq!(records.records.len(), 1);
+        assert_eq!(records.records[0].kind, "card");
+        assert_eq!(records.records[0].slug, "link-card");
+        assert_eq!(records.records[0].project_id, project_id);
+
+        let conversations = core_call::<local_v1::ListRecordConversationsResponse>(
+            &harness,
+            "/polterware.local.v1.AgentRunService/ListRecordConversations",
+            &format!("{{\"projectId\":\"{project_id}\",\"kind\":\"card\",\"id\":\"card-1\"}}"),
+        );
+        assert_eq!(conversations.conversations.len(), 1);
+        assert_eq!(conversations.conversations[0].conversation_id, "conv-1");
+        assert_eq!(conversations.conversations[0].dispatch_run_id, "run-1");
+
+        let missing = harness.unary(
+            "/polterware.local.v1.AgentRunService/ListConversationRecords",
+            Some(TEST_TOKEN),
+            "{}",
+        );
+        assert_eq!(missing.status, 400);
+        assert_eq!(missing.error_code(), "invalid_argument");
+        assert!(!run.id.is_empty());
     }
 
     #[test]

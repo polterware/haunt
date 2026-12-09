@@ -22,33 +22,35 @@ use super::local_v1::{
     ListAgentRunsResponse, ListAgentSessionsRequest, ListAgentSessionsResponse,
     ListAgentToolCallsRequest, ListAgentToolCallsResponse, ListCanvasTypesRequest,
     ListCanvasTypesResponse, ListCanvasesRequest, ListCanvasesResponse, ListCardCommitsRequest,
-    ListCardCommitsResponse, ListChangesRequest, ListChangesResponse, ListEntitiesRequest,
+    ListCardCommitsResponse, ListChangesRequest, ListChangesResponse,
+    ListConversationRecordsRequest, ListConversationRecordsResponse, ListEntitiesRequest,
     ListEntitiesResponse, ListHookSwitchesRequest, ListHookSwitchesResponse, ListHostCardsRequest,
     ListHostCardsResponse, ListHostProjectsRequest, ListHostProjectsResponse, ListInboxRequest,
     ListInboxResponse, ListKnowledgeLinksRequest, ListKnowledgeLinksResponse, ListKnowledgeRequest,
     ListKnowledgeResponse, ListMcpSessionsRequest, ListMcpSessionsResponse, ListMilestonesRequest,
     ListMilestonesResponse, ListProjectReposRequest, ListProjectReposResponse, ListProjectsRequest,
-    ListProjectsResponse, ListRelationshipsRequest, ListRelationshipsResponse, ListRulesRequest,
-    ListRulesResponse, ListSavedFiltersRequest, ListSavedFiltersResponse,
-    ListStructureHistoryRequest, ListStructureHistoryResponse, ListStructureRequest,
-    ListStructureResponse, ListWorkCardsRequest, ListWorkCardsResponse, QueryPolterRequest,
-    QueryPolterResponse, ReorderMilestonesRequest, ReorderMilestonesResponse,
-    ResetLocalStoreRequest, ResetLocalStoreResponse, ResolveHostProjectRequest,
-    ResolveHostProjectResponse, ResolveInboxItemRequest, ResolveInboxItemResponse,
-    ResolveProjectRequest, ResolveProjectResponse, ResolveRunRequest, ResolveRunResponse,
-    ReviewFeatureRequest, ReviewFeatureResponse, SaveKnowledgeLinkRequest,
-    SaveKnowledgeLinkResponse, SaveKnowledgeRequest, SaveKnowledgeResponse, SaveProjectRequest,
-    SaveProjectResponse, SaveProjectSettingsRequest, SaveProjectSettingsResponse,
-    SaveSavedFilterRequest, SaveSavedFilterResponse, SearchKnowledgeRequest,
-    SearchKnowledgeResponse, SetAgentKnowledgeSwitchRequest, SetAgentKnowledgeSwitchResponse,
-    SetAgentLevelRequest, SetAgentLevelResponse, SetAgentsSyncRequest, SetAgentsSyncResponse,
-    SetCanvasArchivedRequest, SetCanvasArchivedResponse, SetHookSwitchRequest,
-    SetHookSwitchResponse, SetKnowledgeArchivedRequest, SetKnowledgeArchivedResponse,
-    SetScopeRequest, SetScopeResponse, ShutdownRequest, ShutdownResponse, StartHostAgentRunRequest,
-    StartHostAgentRunResponse, UnlinkTaskCommitRequest, UnlinkTaskCommitResponse,
-    UpdateCanvasRequest, UpdateCanvasResponse, UpdateMilestoneRequest, UpdateMilestoneResponse,
-    VerifyFeatureRequest, VerifyFeatureResponse, WatchChangesRequest, WatchChangesResponse,
-    WriteHandoffRequest, WriteHandoffResponse, WriteRuleRequest, WriteRuleResponse,
+    ListProjectsResponse, ListRecordConversationsRequest, ListRecordConversationsResponse,
+    ListRelationshipsRequest, ListRelationshipsResponse, ListRulesRequest, ListRulesResponse,
+    ListSavedFiltersRequest, ListSavedFiltersResponse, ListStructureHistoryRequest,
+    ListStructureHistoryResponse, ListStructureRequest, ListStructureResponse,
+    ListWorkCardsRequest, ListWorkCardsResponse, QueryPolterRequest, QueryPolterResponse,
+    ReorderMilestonesRequest, ReorderMilestonesResponse, ResetLocalStoreRequest,
+    ResetLocalStoreResponse, ResolveHostProjectRequest, ResolveHostProjectResponse,
+    ResolveInboxItemRequest, ResolveInboxItemResponse, ResolveProjectRequest,
+    ResolveProjectResponse, ResolveRunRequest, ResolveRunResponse, ReviewFeatureRequest,
+    ReviewFeatureResponse, SaveKnowledgeLinkRequest, SaveKnowledgeLinkResponse,
+    SaveKnowledgeRequest, SaveKnowledgeResponse, SaveProjectRequest, SaveProjectResponse,
+    SaveProjectSettingsRequest, SaveProjectSettingsResponse, SaveSavedFilterRequest,
+    SaveSavedFilterResponse, SearchKnowledgeRequest, SearchKnowledgeResponse,
+    SetAgentKnowledgeSwitchRequest, SetAgentKnowledgeSwitchResponse, SetAgentLevelRequest,
+    SetAgentLevelResponse, SetAgentsSyncRequest, SetAgentsSyncResponse, SetCanvasArchivedRequest,
+    SetCanvasArchivedResponse, SetHookSwitchRequest, SetHookSwitchResponse,
+    SetKnowledgeArchivedRequest, SetKnowledgeArchivedResponse, SetScopeRequest, SetScopeResponse,
+    ShutdownRequest, ShutdownResponse, StartHostAgentRunRequest, StartHostAgentRunResponse,
+    UnlinkTaskCommitRequest, UnlinkTaskCommitResponse, UpdateCanvasRequest, UpdateCanvasResponse,
+    UpdateMilestoneRequest, UpdateMilestoneResponse, VerifyFeatureRequest, VerifyFeatureResponse,
+    WatchChangesRequest, WatchChangesResponse, WriteHandoffRequest, WriteHandoffResponse,
+    WriteRuleRequest, WriteRuleResponse,
 };
 
 impl Core {
@@ -203,6 +205,26 @@ impl AgentRunService<'_> {
     ) -> Result<ListChangesResponse, CoreError> {
         self.0
             .unary("polterware.local.v1.AgentRunService/ListChanges", request)
+    }
+
+    pub fn list_conversation_records(
+        &self,
+        request: &ListConversationRecordsRequest,
+    ) -> Result<ListConversationRecordsResponse, CoreError> {
+        self.0.unary(
+            "polterware.local.v1.AgentRunService/ListConversationRecords",
+            request,
+        )
+    }
+
+    pub fn list_record_conversations(
+        &self,
+        request: &ListRecordConversationsRequest,
+    ) -> Result<ListRecordConversationsResponse, CoreError> {
+        self.0.unary(
+            "polterware.local.v1.AgentRunService/ListRecordConversations",
+            request,
+        )
     }
 }
 

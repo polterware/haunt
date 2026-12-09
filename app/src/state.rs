@@ -15,9 +15,10 @@ use crate::contracts::{
     ApplyPolterRequest, ChangeEnvelope, DeleteKnowledgeRequest, GetAgentRunRequest,
     GetAgentRunResponse, GetProjectSettingsRequest, InboxItem, KnowledgeItem, ListChangesRequest,
     ListInboxRequest, ListInboxResponse, ListKnowledgeRequest, ListProjectsRequest,
-    ListRulesRequest, ListStructureRequest, Project, ProjectChange, ResolveInboxItemRequest, Rule,
-    SaveKnowledgeRequest, SaveProjectRequest, SetKnowledgeArchivedRequest, SetScopeRequest,
-    StructureNode, VerifyFeatureRequest, WatchChangesRequest, WatchChangesResponse,
+    ListRulesRequest, ListStructureRequest, Project, ProjectChange, RecordConversation,
+    ResolveInboxItemRequest, Rule, SaveKnowledgeRequest, SaveProjectRequest,
+    SetKnowledgeArchivedRequest, SetScopeRequest, StructureNode, VerifyFeatureRequest,
+    WatchChangesRequest, WatchChangesResponse,
 };
 use crate::dispatch::{
     self,
@@ -30,6 +31,7 @@ mod canvas;
 mod commander;
 pub use commander::{CommanderSelection, CommanderSources, default_tier, load_commander_sources};
 mod compose;
+mod links;
 mod milestones;
 mod scope;
 mod settings;
@@ -228,6 +230,10 @@ pub struct AppState {
     archived_docs: Load<Vec<KnowledgeItem>>,
     /// The changes that named the open page's record, by its id (`DocumentActivity`).
     document_activity: Option<(String, Vec<ProjectChange>)>,
+    /// The Dispatch conversations that touched a record, by "kind:id".
+    record_conversations: std::collections::HashMap<String, Load<Vec<RecordConversation>>>,
+    /// The deep link waiting for the projects to be read.
+    pending_link: Option<crate::deeplink::DeepLink>,
     /// A doc's archiving is being written.
     knowledge_pending: bool,
     /// Milestones' boards and cards, read when it opens.
@@ -305,6 +311,8 @@ impl AppState {
             knowledge: Load::Idle,
             archived_docs: Load::Idle,
             document_activity: None,
+            record_conversations: Default::default(),
+            pending_link: None,
             knowledge_pending: false,
             work: Load::Idle,
             scope: Vec::new(),
@@ -671,6 +679,7 @@ impl AppState {
                     Ok(projects) => Load::Ready(projects),
                     Err(error) => Load::Failed(state.lost(error, cx)),
                 };
+                state.take_pending_link(cx);
                 cx.notify();
             });
         })

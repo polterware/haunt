@@ -59,6 +59,49 @@ message ProjectChange {
   string summary = 8;
   string payload_json = 9;
   string created_at = 10;
+  // conversation_id and conversation_title name the Dispatch conversation the
+  // run belongs to; both are empty for work outside Dispatch.
+  string conversation_id = 11;
+  string conversation_title = 12;
+}
+
+// ConversationRecord is one record a Dispatch conversation's runs touched:
+// a card, milestone, canvas, doc, Rule, or Structure node.
+message ConversationRecord {
+  // kind is card, milestone, canvas, doc, rule, or node.
+  string kind = 1;
+  string id = 2;
+  string slug = 3;
+  string title = 4;
+  string project_id = 5;
+  bool archived = 6;
+  bool removed = 7;
+  string last_touched_at = 8;
+}
+
+message ListConversationRecordsRequest { string conversation_id = 1; }
+
+message ListConversationRecordsResponse {
+  repeated ConversationRecord records = 1;
+}
+
+// RecordConversation is one Dispatch conversation whose runs touched a record.
+message RecordConversation {
+  string conversation_id = 1;
+  string conversation_title = 2;
+  string dispatch_run_id = 3;
+  string last_touched_at = 4;
+}
+
+message ListRecordConversationsRequest {
+  string project_id = 1;
+  // kind is card, milestone, canvas, doc, rule, or node.
+  string kind = 2;
+  string id = 3;
+}
+
+message ListRecordConversationsResponse {
+  repeated RecordConversation conversations = 1;
 }
 
 message ListChangesRequest {
@@ -232,4 +275,6 @@ service AgentRunService {
   rpc ListAgentRuns(ListAgentRunsRequest) returns (ListAgentRunsResponse);
   rpc GetAgentRun(GetAgentRunRequest) returns (GetAgentRunResponse);
   rpc ListChanges(ListChangesRequest) returns (ListChangesResponse);
+  rpc ListConversationRecords(ListConversationRecordsRequest) returns (ListConversationRecordsResponse);
+  rpc ListRecordConversations(ListRecordConversationsRequest) returns (ListRecordConversationsResponse);
 }

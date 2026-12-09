@@ -3,6 +3,7 @@
 //! AgentRuns: their headers, the ordered steps that reconstruct a run, and the
 //! justified change history (B9) the Unified Change History reads.
 
+use std::collections::{BTreeMap, HashMap};
 use std::result::Result as StdResult;
 
 use rusqlite::Row;
@@ -194,7 +195,7 @@ impl super::Store {
         let mut query = String::from(
             r#"
 		SELECT s.id, s.agent_run_id, r.project_id, r.actor_kind, r.agent_label, r.status, r.task,
-		       s.summary, s.payload_json, s.created_at
+		       s.summary, s.payload_json, s.created_at, r.conversation_id, r.conversation_title
 		FROM agent_run_steps s
 		INNER JOIN agent_runs r ON r.id = s.agent_run_id
 		WHERE r.project_id = ? AND s.kind = 'change'"#,
@@ -239,6 +240,8 @@ impl super::Store {
                 summary: row.get(7)?,
                 payload_json: row.get(8)?,
                 created_at: parse_agent_run_time(&row.get::<_, String>(9)?),
+                conversation_id: row.get(10)?,
+                conversation_title: row.get(11)?,
             });
         }
         Ok(out)
@@ -255,6 +258,351 @@ impl super::Store {
         let step = build(&run)?;
         self.append_agent_run_step(step)
     }
+
+    /// Returns the distinct records a Dispatch conversation's runs touched: the
+    /// `change_ops` rows whose run carries the conversation, plus the doc ids the
+    /// runs' change steps name (docs have no `change_ops` rows).
+    pub fn list_conversation_records(
+        &self,
+        conversation_id: &str,
+    ) -> Result<Vec<ConversationRecord>> {
+        let mut touched: HashMap<String, (String, OffsetDateTime)> = HashMap::new();
+        self.each_row(
+            r#"SELECT c.entity_id, c.project_id, c.created_at
+		FROM change_ops c
+		INNER JOIN agent_runs r ON r.id = c.agent_run_id
+		WHERE r.conversation_id = ?"#,
+            params![conversation_id],
+            |row| {
+                let id: String = row.get(0)?;
+                let project: String = row.get(1)?;
+                let at = parse_agent_run_time(&row.get::<_, String>(2)?);
+                note_touch(&mut touched, id, project, at);
+                Ok(())
+            },
+        )?;
+        self.each_row(
+            r#"SELECT s.payload_json, r.project_id, s.created_at
+		FROM agent_run_steps s
+		INNER JOIN agent_runs r ON r.id = s.agent_run_id
+		WHERE r.conversation_id = ? AND s.kind = 'change'"#,
+            params![conversation_id],
+            |row| {
+                let payload: String = row.get(0)?;
+                let project: String = row.get(1)?;
+                let at = parse_agent_run_time(&row.get::<_, String>(2)?);
+                let Ok(value) = serde_json::from_str::<serde_json::Value>(&payload) else {
+                    return Ok(());
+                };
+                let Some(subjects) = value.get("subject_ids").and_then(|value| value.as_array())
+                else {
+                    return Ok(());
+                };
+                for subject in subjects {
+                    if let Some(id) = subject.as_str()
+                        && !id.is_empty()
+                    {
+                        note_touch(&mut touched, id.to_string(), project.clone(), at);
+                    }
+                }
+                Ok(())
+            },
+        )?;
+        let mut records: Vec<ConversationRecord> = Vec::new();
+        for (id, (project_id, last_touched_at)) in touched {
+            if let Some(record) = self.conversation_record(&id, &project_id, last_touched_at)? {
+                records.push(record);
+            }
+        }
+        records.sort_by(|a, b| {
+            b.last_touched_at
+                .cmp(&a.last_touched_at)
+                .then_with(|| a.id.cmp(&b.id))
+        });
+        Ok(records)
+    }
+
+    /// Resolves one id to the record it names, or none when the id is not a
+    /// card, milestone, canvas, doc, Rule, or Structure node.
+    fn conversation_record(
+        &self,
+        id: &str,
+        project_id: &str,
+        last_touched_at: OffsetDateTime,
+    ) -> Result<Option<ConversationRecord>> {
+        let mut record = ConversationRecord {
+            id: id.to_string(),
+            project_id: project_id.to_string(),
+            last_touched_at,
+            ..ConversationRecord::default()
+        };
+        let found = self.db.query_row(
+            "SELECT slug,title,status FROM work_cards WHERE id=? AND project_id=?",
+            params![id, project_id],
+            |row| {
+                Ok((
+                    "card".to_string(),
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)? == "removed",
+                    false,
+                ))
+            },
+        );
+        if let Ok((kind, slug, title, removed, archived)) = found {
+            record.kind = kind;
+            record.slug = slug;
+            record.title = title;
+            record.removed = removed;
+            record.archived = archived;
+            return Ok(Some(record));
+        }
+        let found = self.db.query_row(
+            "SELECT slug,name,archived_at<>'' FROM milestones WHERE id=? AND project_id=?",
+            params![id, project_id],
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, bool>(2)?,
+                ))
+            },
+        );
+        if let Ok((slug, title, archived)) = found {
+            record.kind = "milestone".to_string();
+            record.slug = slug;
+            record.title = title;
+            record.archived = archived;
+            return Ok(Some(record));
+        }
+        let found = self.db.query_row(
+            "SELECT name,archived_at<>'' FROM canvases WHERE id=? AND project_id=?",
+            params![id, project_id],
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, bool>(1)?)),
+        );
+        if let Ok((title, archived)) = found {
+            record.kind = "canvas".to_string();
+            record.title = title;
+            record.archived = archived;
+            return Ok(Some(record));
+        }
+        let found = self.db.query_row(
+            "SELECT title,archived_at<>'' FROM knowledge_items WHERE id=? AND project_id=? AND kind='doc'",
+            params![id, project_id],
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, bool>(1)?,
+                ))
+            },
+        );
+        if let Ok((title, archived)) = found {
+            record.kind = "doc".to_string();
+            record.title = title;
+            record.archived = archived;
+            return Ok(Some(record));
+        }
+        let found = self.db.query_row(
+            "SELECT COALESCE(slug,''),statement,status FROM rules WHERE id=? AND project_id=?",
+            params![id, project_id],
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                ))
+            },
+        );
+        if let Ok((slug, title, status)) = found {
+            record.kind = "rule".to_string();
+            record.slug = slug;
+            record.title = title;
+            record.removed = status == "removed";
+            return Ok(Some(record));
+        }
+        let found = self.db.query_row(
+            "SELECT slug,path,title,status FROM structure_nodes WHERE id=? AND project_id=?",
+            params![id, project_id],
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, String>(3)?,
+                ))
+            },
+        );
+        if let Ok((slug, path, title, status)) = found {
+            record.kind = "node".to_string();
+            record.slug = if slug.is_empty() { path } else { slug };
+            record.title = title;
+            record.removed = status == "removed";
+            return Ok(Some(record));
+        }
+        Ok(None)
+    }
+
+    /// Returns the Dispatch conversations whose runs touched one record, newest
+    /// first. Docs are resolved from the runs' change steps, other records from
+    /// `change_ops`.
+    pub fn list_record_conversations(
+        &self,
+        project_id: &str,
+        kind: &str,
+        id: &str,
+    ) -> Result<Vec<RecordConversation>> {
+        let entity = match kind {
+            "card" => "card",
+            "milestone" => "milestone",
+            "canvas" => "canvas",
+            "doc" => "doc",
+            "rule" => "rule",
+            "node" | "structure" => "node",
+            other => {
+                return Err(Error::message(format!("unknown record kind {other:?}")));
+            }
+        };
+        let mut rows: Vec<RecordConversation> = Vec::new();
+        // Every audited write names its record among the change step's subjects,
+        // which covers a card whose task changed (no `change_ops` card row).
+        self.each_row(
+            r#"SELECT r.conversation_id, r.conversation_title, r.dispatch_run_id, s.created_at
+		FROM agent_run_steps s
+		INNER JOIN agent_runs r ON r.id = s.agent_run_id
+		WHERE r.project_id = ? AND r.conversation_id <> '' AND s.kind = 'change'
+		  AND EXISTS (SELECT 1 FROM json_each(s.payload_json, '$.subject_ids') WHERE value = ?)"#,
+            params![project_id, id],
+            |row| {
+                rows.push(RecordConversation {
+                    conversation_id: row.get(0)?,
+                    conversation_title: row.get(1)?,
+                    dispatch_run_id: row.get(2)?,
+                    last_touched_at: parse_agent_run_time(&row.get::<_, String>(3)?),
+                });
+                Ok(())
+            },
+        )?;
+        // Structure node writes carry no subject, so their `change_ops` rows are
+        // read too (and any other entity's, which dedupe below).
+        if entity != "doc" {
+            self.each_row(
+                r#"SELECT r.conversation_id, r.conversation_title, r.dispatch_run_id, c.created_at
+			FROM change_ops c
+			INNER JOIN agent_runs r ON r.id = c.agent_run_id
+			WHERE c.project_id = ? AND c.entity = ? AND c.entity_id = ? AND r.conversation_id <> ''"#,
+                params![project_id, entity, id],
+                |row| {
+                    rows.push(RecordConversation {
+                        conversation_id: row.get(0)?,
+                        conversation_title: row.get(1)?,
+                        dispatch_run_id: row.get(2)?,
+                        last_touched_at: parse_agent_run_time(&row.get::<_, String>(3)?),
+                    });
+                    Ok(())
+                },
+            )?;
+        }
+        // One entry per conversation: its latest touch, and the first title it
+        // was given if the newest run carries none.
+        let mut by_conversation: BTreeMap<String, RecordConversation> = BTreeMap::new();
+        for row in rows {
+            match by_conversation.get_mut(&row.conversation_id) {
+                Some(existing) => {
+                    if row.last_touched_at > existing.last_touched_at {
+                        let title = if existing.conversation_title.is_empty() {
+                            row.conversation_title.clone()
+                        } else {
+                            existing.conversation_title.clone()
+                        };
+                        *existing = row;
+                        existing.conversation_title = title;
+                    } else if existing.conversation_title.is_empty()
+                        && !row.conversation_title.is_empty()
+                    {
+                        existing.conversation_title = row.conversation_title;
+                    }
+                }
+                None => {
+                    by_conversation.insert(row.conversation_id.clone(), row);
+                }
+            }
+        }
+        let mut conversations: Vec<RecordConversation> = by_conversation.into_values().collect();
+        conversations.sort_by(|a, b| {
+            b.last_touched_at
+                .cmp(&a.last_touched_at)
+                .then_with(|| a.conversation_id.cmp(&b.conversation_id))
+        });
+        Ok(conversations)
+    }
+}
+
+/// Keeps the latest touch of one id: its project and timestamp.
+fn note_touch(
+    touched: &mut HashMap<String, (String, OffsetDateTime)>,
+    id: String,
+    project_id: String,
+    at: OffsetDateTime,
+) {
+    match touched.get_mut(&id) {
+        Some((project, latest)) => {
+            if at > *latest {
+                *latest = at;
+                *project = project_id;
+            }
+        }
+        None => {
+            touched.insert(id, (project_id, at));
+        }
+    }
+}
+
+/// One record a Dispatch conversation's runs touched.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ConversationRecord {
+    pub kind: String,
+    pub id: String,
+    pub slug: String,
+    pub title: String,
+    pub project_id: String,
+    pub archived: bool,
+    pub removed: bool,
+    pub last_touched_at: OffsetDateTime,
+}
+
+impl Default for ConversationRecord {
+    fn default() -> Self {
+        Self {
+            kind: String::new(),
+            id: String::new(),
+            slug: String::new(),
+            title: String::new(),
+            project_id: String::new(),
+            archived: false,
+            removed: false,
+            last_touched_at: OffsetDateTime::UNIX_EPOCH,
+        }
+    }
+}
+
+/// One Dispatch conversation whose runs touched a record.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RecordConversation {
+    pub conversation_id: String,
+    pub conversation_title: String,
+    pub dispatch_run_id: String,
+    pub last_touched_at: OffsetDateTime,
+}
+
+impl Default for RecordConversation {
+    fn default() -> Self {
+        Self {
+            conversation_id: String::new(),
+            conversation_title: String::new(),
+            dispatch_run_id: String::new(),
+            last_touched_at: OffsetDateTime::UNIX_EPOCH,
+        }
+    }
 }
 
 /// One justified mutation for Unified Change History (B9).
@@ -270,6 +618,9 @@ pub struct ChangeRow {
     pub summary: String,
     pub payload_json: String,
     pub created_at: OffsetDateTime,
+    /// The Dispatch conversation the run belongs to; empty outside Dispatch.
+    pub conversation_id: String,
+    pub conversation_title: String,
 }
 
 /// Clamps a history page size. Non-positive and oversized limits fall back to
@@ -471,5 +822,169 @@ mod tests {
             "err = {err:?}"
         );
         assert_eq!(err.to_string(), "unknown agent run");
+    }
+
+    #[test]
+    fn a_conversation_lists_the_records_its_runs_touched() {
+        let holder = TempStore::new();
+        let store = &holder.store;
+        let at = now();
+        save_project(store, "proj-a", at);
+        store
+            .db
+            .execute(
+                r#"INSERT INTO work_cards(id,project_id,slug,title,created_at,updated_at)
+			VALUES('card-1','proj-a','link-card','Link card','t','t')"#,
+                [],
+            )
+            .expect("card");
+        store
+            .db
+            .execute(
+                r#"INSERT INTO milestones(id,project_id,slug,name,created_at,updated_at)
+			VALUES('ms-1','proj-a','m-one','M one','t','t')"#,
+                [],
+            )
+            .expect("milestone");
+        store
+            .db
+            .execute(
+                r#"INSERT INTO canvases(id,project_id,name,created_at,updated_at)
+			VALUES('cv-1','proj-a','Systems','t','t')"#,
+                [],
+            )
+            .expect("canvas");
+        store
+            .db
+            .execute(
+                r#"INSERT INTO knowledge_items(id,project_id,title,body,kind,doc_type,created_at,updated_at)
+			VALUES('doc-1','proj-a','Doc one','','doc','doc','t','t')"#,
+                [],
+            )
+            .expect("doc");
+        store
+            .db
+            .execute(
+                r#"INSERT INTO rules(id,project_id,slug,statement,created_at,updated_at)
+			VALUES('rule-1','proj-a','one','Keep it','t','t')"#,
+                [],
+            )
+            .expect("rule");
+        store
+            .db
+            .execute(
+                r#"INSERT INTO structure_nodes(id,project_id,level,slug,path,title,created_at,updated_at)
+			VALUES('node-1','proj-a','component','api','api','API','t','t')"#,
+                [],
+            )
+            .expect("node");
+
+        let mut run = agentrun::start("proj-a", "Link work", "dispatch", Some(at)).expect("start");
+        run.conversation_id = "conv-1".to_string();
+        run.conversation_title = "Link the apps".to_string();
+        run.dispatch_run_id = "run-1".to_string();
+        store.create_agent_run(run.clone()).expect("run");
+        store
+            .db
+            .execute(
+                r#"INSERT INTO change_ops(id,project_id,agent_run_id,batch_id,entity,entity_id,op,created_at)
+			VALUES
+			 ('op-1','proj-a',?1,'b','card','card-1','update','2026-01-02T00:00:00Z'),
+			 ('op-2','proj-a',?1,'b','milestone','ms-1','create','2026-01-01T00:00:00Z'),
+			 ('op-3','proj-a',?1,'b','canvas','cv-1','create','2026-01-01T00:00:00Z'),
+			 ('op-4','proj-a',?1,'b','rule','rule-1','create','2026-01-01T00:00:00Z'),
+			 ('op-5','proj-a',?1,'b','node','node-1','update','2026-01-03T00:00:00Z')"#,
+                params![run.id],
+            )
+            .expect("change ops");
+        let step = agentrun::new_batch_change_step(
+            &run.id,
+            "Save doc",
+            "Record it",
+            "doc.upsert",
+            "b",
+            &["doc-1".to_string()],
+            &[],
+            Some(at),
+        )
+        .expect("step");
+        store.append_agent_run_step(step).expect("step saved");
+
+        let records = store
+            .list_conversation_records("conv-1")
+            .expect("conversation records");
+        let kinds: Vec<(&str, &str)> = records
+            .iter()
+            .map(|record| (record.kind.as_str(), record.id.as_str()))
+            .collect();
+        assert_eq!(
+            kinds,
+            vec![
+                ("doc", "doc-1"),
+                ("node", "node-1"),
+                ("card", "card-1"),
+                ("canvas", "cv-1"),
+                ("milestone", "ms-1"),
+                ("rule", "rule-1"),
+            ]
+        );
+        let card_record = records
+            .iter()
+            .find(|record| record.kind == "card")
+            .expect("card record");
+        assert_eq!(card_record.title, "Link card");
+        assert_eq!(card_record.slug, "link-card");
+
+        let card = store
+            .list_record_conversations("proj-a", "card", "card-1")
+            .expect("card conversations");
+        assert_eq!(card.len(), 1);
+        assert_eq!(card[0].conversation_id, "conv-1");
+        assert_eq!(card[0].conversation_title, "Link the apps");
+        assert_eq!(card[0].dispatch_run_id, "run-1");
+
+        let doc = store
+            .list_record_conversations("proj-a", "doc", "doc-1")
+            .expect("doc conversations");
+        assert_eq!(doc.len(), 1);
+        assert_eq!(doc[0].conversation_id, "conv-1");
+
+        let none = store
+            .list_record_conversations("proj-a", "card", "missing")
+            .expect("none");
+        assert!(none.is_empty());
+        let unknown = store
+            .list_record_conversations("proj-a", "bogus", "card-1")
+            .expect_err("unknown kind");
+        assert_eq!(unknown.to_string(), "unknown record kind \"bogus\"");
+    }
+
+    #[test]
+    fn changes_carry_the_dispatch_conversation() {
+        let holder = TempStore::new();
+        let store = &holder.store;
+        let at = now();
+        save_project(store, "proj-a", at);
+        let mut run = agentrun::start("proj-a", "Link work", "dispatch", Some(at)).expect("start");
+        run.conversation_id = "conv-1".to_string();
+        run.conversation_title = "Link the apps".to_string();
+        store.create_agent_run(run.clone()).expect("run");
+        let step = agentrun::new_batch_change_step(
+            &run.id,
+            "Changed",
+            "Because",
+            "polter.apply",
+            "b",
+            &[],
+            &[],
+            Some(at),
+        )
+        .expect("step");
+        store.append_agent_run_step(step).expect("step");
+
+        let changes = store.list_changes("proj-a", "", 10).expect("changes");
+        assert_eq!(changes.len(), 1);
+        assert_eq!(changes[0].conversation_id, "conv-1");
+        assert_eq!(changes[0].conversation_title, "Link the apps");
     }
 }

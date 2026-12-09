@@ -4,8 +4,8 @@
 //! steps: the project, whose crumb opens Switch project (`ProjectSwitcherPopover`: a search,
 //! each project on its folder tile with a check on the open one, and New project), and where
 //! you are in it; drag space;
-//! and Agents, then Commander at the end, as ghost icon buttons. Agents is lit while that
-//! route is open. The empty bar drags the window.
+//! and Agents, Commander and App settings at the end, as ghost icon buttons. Agents is lit while
+//! that route is open. The empty bar drags the window.
 
 use std::rc::Rc;
 use std::time::Duration;
@@ -23,7 +23,7 @@ use polterware_ui::theme::{Theme, tw};
 use polterware_ui::window::window_drag::WindowDragRegion;
 use polterware_ui::{IconTile, TileTone};
 
-use crate::state::{AppState, Load, Route, Section};
+use crate::state::{AppState, Load, Route, Section, SettingsScope, SettingsTab};
 
 /// `--titlebar-traffic-inset`: the room the traffic lights keep at the bar's start.
 const TRAFFIC_INSET: f32 = 78.0;
@@ -50,6 +50,10 @@ pub fn titlebar(
 ) -> impl IntoElement + use<> {
     let theme = *Theme::global(cx);
     let app = state.read(cx);
+    let in_project = matches!(app.route(), Route::Project { .. });
+    let settings_open = app
+        .settings_tab()
+        .is_some_and(|tab| tab.scope() == SettingsScope::App);
 
     let back_state = state.clone();
     let forward_state = state.clone();
@@ -92,7 +96,7 @@ pub fn titlebar(
     let leading = div()
         .flex_none()
         .ml(px(tw(2.0)))
-        .min_w(px(leading_width))
+        .when(in_project, |leading| leading.min_w(px(leading_width)))
         .flex()
         .items_center()
         .justify_end()
@@ -269,6 +273,19 @@ pub fn titlebar(
             });
         });
 
+    let settings_state = state.clone();
+    let settings = Button::new("titlebar-settings", ButtonKind::Ghost)
+        .size(ButtonSize::Icon)
+        .icon(Icon::Settings)
+        .tooltip("App settings")
+        .selected(settings_open)
+        .on_click(move |_, cx| {
+            settings_state.update(cx, |state, cx| {
+                state.open_settings(SettingsTab::Agents, cx);
+                cx.notify();
+            });
+        });
+
     let agents_state = state.clone();
     let agents = Button::new("titlebar-agents", ButtonKind::Ghost)
         .size(ButtonSize::Icon)
@@ -302,7 +319,8 @@ pub fn titlebar(
                 .items_center()
                 .gap(px(tw(1.0)))
                 .child(agents)
-                .child(commander),
+                .child(commander)
+                .child(settings),
         )
 }
 

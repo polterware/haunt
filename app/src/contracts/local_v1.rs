@@ -1054,6 +1054,41 @@ pub struct CompleteHostAgentRunRequest {
 #[serde(default)]
 pub struct CompleteHostAgentRunResponse {}
 
+/// HostConversationRecord is one Haunt record a Dispatch conversation's runs
+/// touched: a card, milestone, canvas, doc, rule, or Structure node. It is
+/// named apart from Polterware's own ConversationRecord, which agentrun.proto
+/// carries in the same package for the reverse lookup.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HostConversationRecord {
+    /// kind is card, milestone, canvas, doc, rule, or node.
+    pub kind: String,
+    pub id: String,
+    pub slug: String,
+    pub title: String,
+    #[serde(rename = "projectId")]
+    pub project_id: String,
+    pub archived: bool,
+    pub removed: bool,
+    #[serde(rename = "lastTouchedAt")]
+    pub last_touched_at: String,
+}
+
+/// ListHostConversationRecords lists the records a conversation's runs touched,
+/// newest first. A host that is not running answers with none.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DispatchHostServiceListConversationRecordsRequest {
+    #[serde(rename = "conversationId")]
+    pub conversation_id: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DispatchHostServiceListConversationRecordsResponse {
+    pub records: Vec<HostConversationRecord>,
+}
+
 // polterware/local/v1/filters.proto
 
 /// SavedFilter is a named filter combination for one surface (page). An empty

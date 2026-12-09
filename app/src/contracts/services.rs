@@ -12,17 +12,18 @@ use super::local_v1::{
     CreateFeatureResponse, CreateMilestoneRequest, CreateMilestoneResponse, DeleteCanvasRequest,
     DeleteCanvasResponse, DeleteKnowledgeLinkRequest, DeleteKnowledgeLinkResponse,
     DeleteKnowledgeRequest, DeleteKnowledgeResponse, DeleteSavedFilterRequest,
-    DeleteSavedFilterResponse, EndSessionRequest, EndSessionResponse, ExportProjectionsRequest,
-    ExportProjectionsResponse, FileContextRequest, FileContextResponse, GetAgentRunRequest,
-    GetAgentRunResponse, GetAgentSetupRequest, GetAgentSetupResponse, GetCanvasRequest,
-    GetCanvasResponse, GetEntityRequest, GetEntityResponse, GetProjectSettingsRequest,
-    GetProjectSettingsResponse, GetRuleRequest, GetRuleResponse, GetStoreHealthRequest,
-    GetStoreHealthResponse, InitProjectRequest, InitProjectResponse, LinkTaskCommitRequest,
-    LinkTaskCommitResponse, LintPolterRequest, LintPolterResponse, ListAgentRunsRequest,
-    ListAgentRunsResponse, ListAgentSessionsRequest, ListAgentSessionsResponse,
-    ListAgentToolCallsRequest, ListAgentToolCallsResponse, ListCanvasTypesRequest,
-    ListCanvasTypesResponse, ListCanvasesRequest, ListCanvasesResponse, ListCardCommitsRequest,
-    ListCardCommitsResponse, ListChangesRequest, ListChangesResponse,
+    DeleteSavedFilterResponse, DispatchHostServiceListConversationRecordsRequest,
+    DispatchHostServiceListConversationRecordsResponse, EndSessionRequest, EndSessionResponse,
+    ExportProjectionsRequest, ExportProjectionsResponse, FileContextRequest, FileContextResponse,
+    GetAgentRunRequest, GetAgentRunResponse, GetAgentSetupRequest, GetAgentSetupResponse,
+    GetCanvasRequest, GetCanvasResponse, GetEntityRequest, GetEntityResponse,
+    GetProjectSettingsRequest, GetProjectSettingsResponse, GetRuleRequest, GetRuleResponse,
+    GetStoreHealthRequest, GetStoreHealthResponse, InitProjectRequest, InitProjectResponse,
+    LinkTaskCommitRequest, LinkTaskCommitResponse, LintPolterRequest, LintPolterResponse,
+    ListAgentRunsRequest, ListAgentRunsResponse, ListAgentSessionsRequest,
+    ListAgentSessionsResponse, ListAgentToolCallsRequest, ListAgentToolCallsResponse,
+    ListCanvasTypesRequest, ListCanvasTypesResponse, ListCanvasesRequest, ListCanvasesResponse,
+    ListCardCommitsRequest, ListCardCommitsResponse, ListChangesRequest, ListChangesResponse,
     ListConversationRecordsRequest, ListConversationRecordsResponse, ListEntitiesRequest,
     ListEntitiesResponse, ListHookSwitchesRequest, ListHookSwitchesResponse, ListHostCardsRequest,
     ListHostCardsResponse, ListHostProjectsRequest, ListHostProjectsResponse, ListInboxRequest,
@@ -386,6 +387,16 @@ impl DispatchHostService<'_> {
     ) -> Result<CompleteHostAgentRunResponse, CoreError> {
         self.0.unary(
             "polterware.local.v1.DispatchHostService/CompleteHostAgentRun",
+            request,
+        )
+    }
+
+    pub fn list_conversation_records(
+        &self,
+        request: &DispatchHostServiceListConversationRecordsRequest,
+    ) -> Result<DispatchHostServiceListConversationRecordsResponse, CoreError> {
+        self.0.unary(
+            "polterware.local.v1.DispatchHostService/ListConversationRecords",
             request,
         )
     }

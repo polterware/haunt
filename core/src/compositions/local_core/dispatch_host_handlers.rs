@@ -10,7 +10,7 @@ use crate::compositions::wedge;
 use crate::domains::agentrun;
 use crate::domains::work;
 use crate::local_v1;
-use crate::providers::sqlite;
+use crate::providers::sqlite::{self, format_rfc3339};
 
 use super::connect::{ConnectError, ConnectRequest, Route};
 use super::server::{Core, internal, invalid};
@@ -40,6 +40,10 @@ pub fn routes() -> Vec<Route> {
         Route::unary(
             "/polterware.local.v1.DispatchHostService/CompleteHostAgentRun",
             complete_host_agent_run,
+        ),
+        Route::unary(
+            "/polterware.local.v1.DispatchHostService/ListConversationRecords",
+            list_conversation_records,
         ),
     ]
 }
@@ -235,6 +239,42 @@ pub fn complete_host_agent_run(
     let done = agentrun::complete(run, Some(now)).map_err(|err| invalid(err.to_string()))?;
     store.update_agent_run(done).map_err(internal)?;
     Ok(local_v1::CompleteHostAgentRunResponse {})
+}
+
+/// The records a Dispatch conversation's runs touched, for the conversation page's Haunt
+/// section. The same store read serves AgentRunService/ListConversationRecords.
+pub fn list_conversation_records(
+    core: Arc<Core>,
+    request: ConnectRequest<local_v1::DispatchHostServiceListConversationRecordsRequest>,
+) -> Result<local_v1::DispatchHostServiceListConversationRecordsResponse, ConnectError> {
+    let conversation_id = request.message.conversation_id.trim();
+    if conversation_id.is_empty() {
+        return Err(invalid("conversation id is required"));
+    }
+    let records = core
+        .store()
+        .list_conversation_records(conversation_id)
+        .map_err(internal)?;
+    Ok(
+        local_v1::DispatchHostServiceListConversationRecordsResponse {
+            records: records.iter().map(host_conversation_record_proto).collect(),
+        },
+    )
+}
+
+fn host_conversation_record_proto(
+    record: &sqlite::ConversationRecord,
+) -> local_v1::HostConversationRecord {
+    local_v1::HostConversationRecord {
+        kind: record.kind.clone(),
+        id: record.id.clone(),
+        slug: record.slug.clone(),
+        title: record.title.clone(),
+        project_id: record.project_id.clone(),
+        archived: record.archived,
+        removed: record.removed,
+        last_touched_at: format_rfc3339(record.last_touched_at),
+    }
 }
 
 /// Bounds the agent's report an AgentRun keeps, in characters.
@@ -617,6 +657,24 @@ mod tests {
         assert!(
             rationale.contains("Added the Pay flow.\nTests pass."),
             "{rationale}"
+        );
+
+        let records = call::<local_v1::DispatchHostServiceListConversationRecordsResponse>(
+            &harness,
+            "/polterware.local.v1.DispatchHostService/ListConversationRecords",
+            "{\"conversationId\":\"chat-2\"}",
+        );
+        assert!(
+            records
+                .records
+                .iter()
+                .any(|record| record.kind == "card" && record.title == "Checkout"),
+            "the conversation's Haunt records include the card its run touched: {:?}",
+            records
+                .records
+                .iter()
+                .map(|record| (&record.kind, &record.title))
+                .collect::<Vec<_>>()
         );
 
         let refused = harness.unary(

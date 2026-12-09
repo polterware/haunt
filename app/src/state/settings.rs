@@ -23,7 +23,7 @@ use crate::client::{self, Core, CoreError};
 use crate::contracts::{
     AgentSetup, ApplyAgentSetupRequest, ArchiveProjectRequest, GetAgentSetupRequest,
     GetProjectSettingsRequest, Project, ProjectSettings, ResetLocalStoreRequest,
-    SaveProjectRequest, SaveProjectSettingsRequest, SetAgentsSyncRequest, SetHookSwitchRequest,
+    SaveProjectRequest, SaveProjectSettingsRequest, SetAgentKnowledgeSwitchRequest, SetAgentsSyncRequest,
 };
 use crate::mcp::{self, McpClient, McpStatus};
 use crate::prefs::{self, AppIcon, AppearancePrefs, CorePrefs, Idle, QuitMode};
@@ -418,27 +418,50 @@ impl AppState {
         .detach();
     }
 
-    /// Turns a plugin hook on or off; the switches come back from the core.
-    pub fn set_hook(&mut self, name: String, enabled: bool, cx: &mut Context<Self>) {
+    /// Turns one knowledge switch of one agent on or off, installing or removing its hook in the
+    /// agent's own file; the setup comes back from the core. A failure rereads the setup so the
+    /// switch returns to what the core holds.
+    pub fn set_agent_knowledge_switch(
+        &mut self,
+        agent: String,
+        name: String,
+        enabled: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if self.settings.setup_busy {
+            return;
+        }
         let Some(core) = self.ready_core() else {
+            self.toast("The local core is not running.", true);
             return;
         };
+        let project_id = self.open_project_id().unwrap_or_default();
+        self.settings.setup_busy = true;
+        cx.notify();
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_spawn(async move {
-                    core.agent_run()
-                        .set_hook_switch(&SetHookSwitchRequest { name, enabled })
+                    core.agent_run().set_agent_knowledge_switch(
+                        &SetAgentKnowledgeSwitchRequest {
+                            agent,
+                            name,
+                            enabled,
+                            project_id,
+                        },
+                    )
                 })
                 .await;
             let _ = this.update(cx, |state, cx| {
+                state.settings.setup_busy = false;
                 match result {
                     Ok(response) => {
-                        if let Load::Ready(setup) = &mut state.settings.setup {
-                            setup.hooks = response.hooks;
+                        if let Some(setup) = response.setup {
+                            state.settings.setup = Load::Ready(setup);
                         }
                     }
                     Err(error) => {
-                        state.toast(message(&error, "Could not save the hook switch."), true)
+                        state.toast(message(&error, "Could not save the hook switch."), true);
+                        state.load_agent_setup(cx);
                     }
                 }
                 cx.notify();
@@ -721,6 +744,7 @@ impl AppState {
                 match result {
                     Ok(clients) => {
                         state.settings.mcp_clients = Some(clients);
+                        state.load_agent_setup(cx);
                         state.push_toast(
                             if enabled {
                                 "MCP client set up."

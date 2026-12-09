@@ -62,8 +62,8 @@ pub struct SettingsView {
     ask_focus: FocusHandle,
     ask_focus_due: bool,
     // Agents.
-    hooks: BTreeMap<String, Entity<Switch>>,
-    session_hooks: BTreeMap<String, Entity<Switch>>,
+    /// One switch per agent and knowledge switch, keyed `agent/name`.
+    knowledge_switches: BTreeMap<String, Entity<Switch>>,
     // App.
     transparency: Entity<Switch>,
     auto_start: Entity<Switch>,
@@ -132,8 +132,7 @@ impl SettingsView {
             ask_shown: None,
             ask_focus: cx.focus_handle(),
             ask_focus_due: false,
-            hooks: BTreeMap::new(),
-            session_hooks: BTreeMap::new(),
+            knowledge_switches: BTreeMap::new(),
             transparency,
             auto_start,
             idle_picker: Picker::new(cx),
@@ -232,28 +231,14 @@ impl SettingsView {
                     "Agents read and write project state by running polterware in their shell.",
                 )
                 .keywords("cli polterware path link install shell"),
-            entry(SettingsTab::Agents, "Skill", "Skill")
+            entry(SettingsTab::Agents, "MCP helper", "MCP helper")
+                .description("Start or stop the local MCP helper agents connect to.")
+                .keywords("agents mcp helper server process database copy command cursor config"),
+            entry(SettingsTab::Agents, "Agents", "Agents")
                 .description(
-                    "Teaches agents how to read the brief, Rules, and Work cards with polterware.",
+                    "Per installed agent: its skill, MCP client, session hook, and knowledge switches.",
                 )
-                .keywords("skills polter install remove agents claude codex antigravity gemini cursor markdown download copy"),
-            entry(
-                SettingsTab::Agents,
-                "Claude Code plugin",
-                "Claude Code plugin",
-            )
-            .description(
-                "Bundles the polter skill and session hooks for Claude Code, installed from this app's local marketplace.",
-            )
-            .keywords("claude plugin marketplace install update remove setup doctor"),
-            entry(SettingsTab::Agents, "MCP server", "MCP server")
-                .description("Start or stop the local MCP server agents connect to.")
-                .keywords("agents mcp helper server cursor claude codex"),
-            entry(SettingsTab::Agents, "Session hooks", "Session hooks")
-                .description(
-                    "The session hook for each agent and the Polterware plugin hook switches.",
-                )
-                .keywords("hooks session start codex claude cursor grok copilot gemini qwen status stop lint context"),
+                .keywords("agent claude codex cursor grok gemini qwen copilot antigravity skill polter plugin marketplace mcp client hooks session start status stop lint context"),
             entry(SettingsTab::Appearance, "Appearance", "App icon")
                 .description("Choose the Haunt icon shown in the Dock and Finder on macOS.")
                 .keywords("appearance icon dock default ice fire"),
@@ -478,10 +463,10 @@ mod tests {
         let app_entries = SettingsView::search_entries(SettingsScope::App);
         for (query, section) in [
             ("command line", "Command line"),
-            ("skill", "Skill"),
-            ("claude code plugin", "Claude Code plugin"),
-            ("mcp server", "MCP server"),
-            ("session hooks", "Session hooks"),
+            ("mcp helper", "MCP helper"),
+            ("agents", "Agents"),
+            ("session hook", "Agents"),
+            ("claude plugin", "Agents"),
         ] {
             let hits = search_settings(&app_entries, query);
             assert!(

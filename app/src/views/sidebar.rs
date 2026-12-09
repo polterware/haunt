@@ -1,10 +1,10 @@
-//! The app sidebar (`sidebar.tsx`, `sidebar.css`): on every screen, with the project's groups
-//! (Now: Inbox with its open count, Activity; Project: Milestones, Canvas, Structure, Knowledge)
-//! 20px apart, each under a label that collapses it (a collapsed group keeps its open row), and
-//! only inside a project. Agents and App settings live in the title bar. The footer pins the
-//! project's settings inside a project: it opens the settings dialog on General, and is lit while
-//! that dialog shows the project's settings. The Inbox count is the danger badge while something
-//! blocks.
+//! The app sidebar (`sidebar.tsx`, `sidebar.css`): inside a project only, with the project's
+//! groups (Now: Inbox with its open count, Activity; Project: Milestones, Canvas, Structure,
+//! Knowledge) 20px apart, each under a label that collapses it (a collapsed group keeps its open
+//! row). The Projects screen has none. Agents and App settings live in the title bar. The footer
+//! pins the project's settings inside a project: it opens the settings dialog on General, and is
+//! lit while that dialog shows the project's settings. The Inbox count is the danger badge while
+//! something blocks.
 
 use gpui::{App, Entity, IntoElement, div, prelude::*, px};
 use polterware_ui::count_badge::{CountBadge, CountTone};

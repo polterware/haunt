@@ -1,6 +1,7 @@
 //! The root view: the title bar over the sidebar and the routed page on the main surface, with
-//! the settings dialog, Commander, the shared Composer, and toasts over them. The Projects
-//! screen also has the global sidebar. C (`shell.create`) creates from anywhere in a project,
+//! the settings dialog, Commander, the shared Composer, and toasts over them. The sidebar is
+//! the project's, so the Projects screen has none and its page spans the window's width.
+//! C (`shell.create`) creates from anywhere in a project,
 //! outside a field, a menu, or a dialog: what the open tab creates on Milestones and Knowledge,
 //! else a card. Its chords and Commander's follow the remaps Settings › Shortcuts saved.
 //!
@@ -601,19 +602,18 @@ impl Render for AppView {
         });
 
         // `.pw-shell-main-frame`: padding 0 8px 8px 0 under the title bar, 8px on the left
-        // too when there is no sidebar.
+        // too when there is no sidebar (the Projects screen, or a folded-away one).
+        let sidebar_shown = in_project && !self.sidebar_hidden;
         let frame = div()
             .flex_1()
             .h_full()
             .min_w(px(0.0))
             .pr(px(theme.space_2))
             .pb(px(theme.space_2))
-            .when(self.sidebar_hidden && in_project, |frame| {
-                frame.pl(px(theme.space_2))
-            })
+            .when(!sidebar_shown, |frame| frame.pl(px(theme.space_2)))
             .child(main_surface(page, &theme));
         let mut body = div().flex_1().min_h(px(0.0)).w_full().flex().flex_row();
-        if !in_project || !self.sidebar_hidden {
+        if sidebar_shown {
             body = body.child(sidebar::sidebar(&self.state, cx));
         }
         body = body.child(frame);

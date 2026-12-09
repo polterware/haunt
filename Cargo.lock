@@ -2648,6 +2648,7 @@ dependencies = [
  "polterware-ui",
  "serde",
  "serde_json",
+ "smol",
  "ureq 2.12.1",
 ]
 

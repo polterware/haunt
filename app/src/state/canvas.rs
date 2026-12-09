@@ -325,6 +325,18 @@ impl AppState {
         .detach();
     }
 
+    /// Opens the canvas a `haunt://` link names, after the Canvas section's
+    /// read brought its types: the remembered canvas drives the same restore.
+    pub(crate) fn open_linked_canvas(&mut self, id: String, cx: &mut Context<Self>) {
+        let Some(project) = self.project_id().map(str::to_string) else {
+            return;
+        };
+        self.remember_canvas(project, Some(id));
+        self.canvas.open = None;
+        self.canvas.restored = false;
+        self.load_canvases(cx);
+    }
+
     /// Opens canvas `id` in the editor, read afresh with its type.
     pub fn open_canvas_by_id(&mut self, id: String, cx: &mut Context<Self>) {
         let (Some(core), Some(project)) = (self.ready_core(), self.project_id()) else {

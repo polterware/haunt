@@ -60,6 +60,7 @@ use crate::state::{AppState, BoardTab, ComposeRequest, KnowledgeTab, Load, Miles
 use crate::views::card_page::CardPage;
 use crate::views::compose::dot_option;
 use crate::views::core_status::core_status;
+use crate::views::dispatch_links;
 use crate::views::knowledge::{chips, chips_width, context_labels, muted_cell, title_width};
 use crate::views::scope::{ScopeFilter, clear_page};
 use crate::work::{self, Grouping, Ordering, Property as ListProperty, Stage};
@@ -2243,6 +2244,25 @@ impl Render for MilestonesView {
                     BoardTab::List => self.list(work, &cards, cx),
                 }
             }
+        };
+        // A milestone's board opens under the Dispatch conversations that made it.
+        let milestone_link = view
+            .as_deref()
+            .filter(|id| work.as_ref().and_then(|work| work.milestone(id)).is_some());
+        let content = if let Some(id) = milestone_link {
+            dispatch_links::ensure(&self.state, "milestone", id, cx);
+            match dispatch_links::record_row(&self.state, "milestone", id, cx) {
+                Some(row) => div()
+                    .size_full()
+                    .flex()
+                    .flex_col()
+                    .child(div().flex_none().px(px(TABLE_INSET)).pb(px(8.0)).child(row))
+                    .child(div().flex_1().min_h(px(0.0)).child(content))
+                    .into_any_element(),
+                None => content,
+            }
+        } else {
+            content
         };
         let body = div()
             .size_full()

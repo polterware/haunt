@@ -332,6 +332,8 @@ mod tests {
             summary: String::new(),
             payload_json: payload.to_string(),
             created_at: time::OffsetDateTime::UNIX_EPOCH,
+            conversation_id: String::new(),
+            conversation_title: String::new(),
         };
         let rows = vec![
             row("open", r#"{"summary":"note"}"#),

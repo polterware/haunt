@@ -52,6 +52,7 @@ use crate::contracts::{CardCommit, WorkCard, WorkTask};
 use crate::dispatch;
 use crate::format::{format_instant, month_day_time};
 use crate::state::{AppState, CardReads, CardSpec, Load};
+use crate::views::dispatch_links;
 use crate::views::knowledge_page::document_activity;
 use crate::views::milestones::MilestonesView;
 use crate::work::{self, Stage};
@@ -1646,6 +1647,7 @@ impl Render for CardPage {
         };
         self.sync(&card, cx);
         self.sync_text(&card, window, cx);
+        dispatch_links::ensure(&self.state, "card", &card.id, cx);
         // The card's Rules carry their status on this page, from the same read Knowledge makes.
         self.state
             .update(cx, |state, cx| state.ensure_knowledge(cx));
@@ -1698,6 +1700,12 @@ impl Render for CardPage {
                     .mb(px(8.0))
                     .child(self.title.clone()),
             )
+            .children(dispatch_links::record_row(
+                &self.state,
+                "card",
+                &card.id,
+                cx,
+            ))
             .child(body)
             .child(
                 div()

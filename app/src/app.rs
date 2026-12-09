@@ -331,7 +331,11 @@ impl AppView {
         }
     }
 
-    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        links: smol::channel::Receiver<String>,
+    ) -> Self {
         let focus_handle = cx.focus_handle();
         let state = cx.new(AppState::new);
         cx.observe(&state, |_, _, cx| cx.notify()).detach();
@@ -385,7 +389,7 @@ impl AppView {
         if let Some(dir) = crate::shots::shots_dir() {
             crate::shots::start_tour(dir, state.clone(), cx.weak_entity(), window, cx);
         }
-        Self {
+        let view = Self {
             focus_handle,
             state,
             commander,
@@ -413,7 +417,28 @@ impl AppView {
             quit_ask: None,
             quit_focus: cx.focus_handle(),
             sidebar_hidden: false,
-        }
+        };
+        // The `haunt://` links the app was launched with, and the ones it hears
+        // while running, open their record in the window.
+        cx.spawn(async move |this, cx| {
+            while let Ok(url) = links.recv().await {
+                let _ = this.update(cx, |view, cx| view.open_link(&url, cx));
+            }
+        })
+        .detach();
+        view
+    }
+
+    /// Opens one `haunt://` link, or says it names nothing.
+    pub fn open_link(&mut self, url: &str, cx: &mut Context<Self>) {
+        let parsed = crate::deeplink::parse(url);
+        self.state.update(cx, |state, cx| match parsed {
+            Some(link) => state.open_deep_link(link, cx),
+            None => {
+                state.toast("Link not found", true);
+                cx.notify();
+            }
+        });
     }
 
     /// Binds Commander to its remapped chord, and turns the chord it had off.

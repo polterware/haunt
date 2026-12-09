@@ -199,8 +199,17 @@ fn should_open(url: &str, core_found: bool, binary_found: bool) -> bool {
 
 /// `dispatchRunUrl`: the link that opens a run in the Dispatch app.
 pub fn run_url(run_id: &str) -> String {
-    let mut url = String::from("dispatch://run/");
-    for byte in run_id.bytes() {
+    dispatch_url("run", run_id)
+}
+
+/// The link that opens a Dispatch conversation.
+pub fn conversation_url(conversation_id: &str) -> String {
+    dispatch_url("conversation", conversation_id)
+}
+
+fn dispatch_url(screen: &str, id: &str) -> String {
+    let mut url = format!("dispatch://{screen}/");
+    for byte in id.bytes() {
         if byte.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&byte) {
             url.push(byte as char);
         } else {
@@ -233,6 +242,8 @@ mod tests {
         assert_eq!(run_url("r-1_a.b"), "dispatch://run/r-1_a.b");
         assert_eq!(run_url("a b/c?"), "dispatch://run/a%20b%2Fc%3F");
         assert_eq!(run_url("é"), "dispatch://run/%C3%A9");
+        assert_eq!(conversation_url("c-1"), "dispatch://conversation/c-1");
+        assert_eq!(conversation_url("a b"), "dispatch://conversation/a%20b");
     }
 
     #[test]

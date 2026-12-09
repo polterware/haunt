@@ -257,6 +257,10 @@ pub(super) const MIGRATIONS: &[(&str, &str)] = &[
         "0063_agent_knowledge_switches.sql",
         include_str!("migrations/0063_agent_knowledge_switches.sql"),
     ),
+    (
+        "0064_agent_run_outcome.sql",
+        include_str!("migrations/0064_agent_run_outcome.sql"),
+    ),
 ];
 
 const SCHEMA_MIGRATIONS: &str = "CREATE TABLE IF NOT EXISTS schema_migrations (\n\t\tversion INTEGER PRIMARY KEY,\n\t\tname TEXT NOT NULL,\n\t\tapplied_at TEXT NOT NULL\n\t)";

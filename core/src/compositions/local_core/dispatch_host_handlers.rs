@@ -10,6 +10,7 @@ use crate::compositions::wedge;
 use crate::domains::agentrun;
 use crate::domains::work;
 use crate::local_v1;
+use crate::providers::sqlite;
 
 use super::connect::{ConnectError, ConnectRequest, Route};
 use super::server::{Core, internal, invalid};
@@ -112,6 +113,10 @@ pub fn resolve_run(
         out.kinds = split_list(&node.kind);
         out.tech = split_list(&node.tech);
     }
+    out.agent_context = {
+        let store = core.store();
+        wedge::run_agent_context(&store, &project_id, &card_slug, &out.dir).map_err(internal)?
+    };
     Ok(out)
 }
 
@@ -162,33 +167,145 @@ pub fn start_host_agent_run(
     if core.store().get_project(&project_id).is_err() {
         return Err(invalid(format!("unknown project {project_id}")));
     }
-    let run = agentrun::start(
+    let mut run = agentrun::start(
         &project_id,
         &host_run_task(&request.message.task),
         "dispatch",
         Some(time::OffsetDateTime::now_utc()),
     )
     .map_err(|err| invalid(err.to_string()))?;
+    run.card_slug = request.message.card_slug.trim().to_string();
     let id = run.id.clone();
     core.store().create_agent_run(run).map_err(internal)?;
     Ok(local_v1::StartHostAgentRunResponse { agent_run_id: id })
 }
 
-/// Closes an AgentRun StartHostAgentRun opened; a closed one stays as it is.
+/// Closes an AgentRun StartHostAgentRun opened, keeping what the run did; when
+/// the AgentRun has a card, the outcome also joins the card's Activity. A
+/// request with no outcome only closes the run, and a closed one stays as it is.
 pub fn complete_host_agent_run(
     core: Arc<Core>,
     request: ConnectRequest<local_v1::CompleteHostAgentRunRequest>,
 ) -> Result<local_v1::CompleteHostAgentRunResponse, ConnectError> {
-    let run = core
-        .store()
+    let store = core.store();
+    let mut run = store
         .get_agent_run(request.message.agent_run_id.trim())
         .map_err(|_| ConnectError::not_found("unknown agent run"))?;
-    if run.status == agentrun::STATUS_OPEN {
-        let done = agentrun::complete(run, Some(time::OffsetDateTime::now_utc()))
-            .map_err(|err| invalid(err.to_string()))?;
-        core.store().update_agent_run(done).map_err(internal)?;
+    if run.status != agentrun::STATUS_OPEN {
+        return Ok(local_v1::CompleteHostAgentRunResponse {});
     }
+    let now = time::OffsetDateTime::now_utc();
+    let outcome = host_run_outcome(&request.message);
+    if !outcome.is_empty() {
+        if let Some(card_id) = card_id(&store, &run) {
+            let (summary, rationale) = outcome_entry(&outcome);
+            store
+                .append_agent_run_step_if_open(&run.id, |open| {
+                    agentrun::new_mutation_change_step(
+                        &open.id,
+                        &summary,
+                        &rationale,
+                        "dispatch.run",
+                        &[card_id],
+                        &[],
+                        Some(now),
+                    )
+                })
+                .map_err(internal)?;
+        }
+        run.outcome = Some(outcome);
+    }
+    let done = agentrun::complete(run, Some(now)).map_err(|err| invalid(err.to_string()))?;
+    store.update_agent_run(done).map_err(internal)?;
     Ok(local_v1::CompleteHostAgentRunResponse {})
+}
+
+/// Bounds the agent's report an AgentRun keeps, in characters.
+const OUTCOME_SUMMARY_CHARS: usize = 4000;
+
+/// How many lines of the agent's report its card's Activity entry shows.
+const ENTRY_SUMMARY_LINES: usize = 6;
+
+fn host_run_outcome(message: &local_v1::CompleteHostAgentRunRequest) -> agentrun::Outcome {
+    agentrun::Outcome {
+        dispatch_run_id: message.dispatch_run_id.trim().to_string(),
+        status: message.status.trim().to_string(),
+        agent: message.agent.trim().to_string(),
+        model: message.model.trim().to_string(),
+        branch: message.branch.trim().to_string(),
+        files_changed: message.files_changed,
+        insertions: message.insertions,
+        deletions: message.deletions,
+        cost_usd: message.cost_usd,
+        run_ms: message.run_ms,
+        summary: message.summary.trim().chars().take(OUTCOME_SUMMARY_CHARS).collect(),
+    }
+}
+
+/// The id of the Work card the AgentRun worked on, when it names one.
+fn card_id(store: &sqlite::Store, run: &agentrun::Run) -> Option<String> {
+    if run.card_slug.is_empty() {
+        return None;
+    }
+    let snapshot = store.load_work_snapshot(&run.project_id).ok()?;
+    snapshot.card(&run.card_slug).map(|card| card.id.clone())
+}
+
+/// The card Activity entry that describes a delegation: its title, and the
+/// agent and model, the files and lines changed, the cost, the time, the
+/// branch, and the first lines of the agent's report as the reason.
+fn outcome_entry(outcome: &agentrun::Outcome) -> (String, String) {
+    let status = if outcome.status.is_empty() {
+        "finished".to_string()
+    } else {
+        outcome.status.to_lowercase()
+    };
+    let who = [outcome.agent.as_str(), outcome.model.as_str()]
+        .iter()
+        .filter(|part| !part.is_empty())
+        .copied()
+        .collect::<Vec<_>>()
+        .join(" / ");
+    let summary = if who.is_empty() {
+        format!("Delegated run {status}")
+    } else {
+        format!("Delegated to {who}: {status}")
+    };
+    let mut facts: Vec<String> = Vec::new();
+    if outcome.files_changed > 0 || outcome.insertions > 0 || outcome.deletions > 0 {
+        facts.push(format!(
+            "{} files changed (+{} -{})",
+            outcome.files_changed, outcome.insertions, outcome.deletions
+        ));
+    }
+    if outcome.cost_usd > 0.0 {
+        facts.push(format!("${:.2}", outcome.cost_usd));
+    }
+    if outcome.run_ms > 0 {
+        let secs = outcome.run_ms / 1000;
+        facts.push(if secs >= 60 {
+            format!("{}m {}s", secs / 60, secs % 60)
+        } else {
+            format!("{secs}s")
+        });
+    }
+    if !outcome.branch.is_empty() {
+        facts.push(format!("branch {}", outcome.branch));
+    }
+    let mut lines: Vec<String> = Vec::new();
+    if !facts.is_empty() {
+        lines.push(facts.join(" · "));
+    }
+    lines.extend(
+        outcome
+            .summary
+            .lines()
+            .map(str::trim_end)
+            .filter(|line| !line.trim().is_empty())
+            .take(ENTRY_SUMMARY_LINES)
+            .map(str::to_string),
+    );
+    (summary, lines.join("\n"))
 }
 
 /// The one-line task an AgentRun shows for a delegation.
@@ -243,6 +360,41 @@ mod tests {
     }
 
     #[test]
+    fn outcome_entry_reads_as_one_line_and_a_reason() {
+        let (summary, rationale) = outcome_entry(&agentrun::Outcome {
+            status: "FAILED".to_string(),
+            summary: "one\n\ntwo\nthree\nfour\nfive\nsix\nseven".to_string(),
+            ..agentrun::Outcome::default()
+        });
+        assert_eq!(summary, "Delegated run failed");
+        assert_eq!(rationale, "one\ntwo\nthree\nfour\nfive\nsix");
+    }
+
+    #[test]
+    fn resolve_run_has_no_agent_context_when_the_project_has_nothing() {
+        let harness = Harness::start();
+        let root = tempfile::tempdir().expect("temp dir");
+        let root_path = root.path().to_string_lossy().into_owned();
+        let project = {
+            let store = harness.core.store();
+            crate::compositions::local_core::test_support::init_with_repo(
+                &store, "Empty", &root_path,
+            )
+            .expect("project")
+        };
+        let run = call::<local_v1::ResolveRunResponse>(
+            &harness,
+            "/polterware.local.v1.DispatchHostService/ResolveRun",
+            &format!(
+                "{{\"projectId\":{},\"dir\":{}}}",
+                serde_json::to_string(&project.id).unwrap(),
+                serde_json::to_string(&root_path).unwrap()
+            ),
+        );
+        assert_eq!(run.agent_context, "");
+    }
+
+    #[test]
     fn dispatch_host_service_resolves_runs_and_opens_their_agent_run() {
         let harness = Harness::start();
         let root = tempfile::tempdir().expect("temp dir");
@@ -267,7 +419,7 @@ mod tests {
                 &store,
                 crate::compositions::wedge::ApplyInput {
                     project_id: project.id.clone(),
-                    text: "---\npolter: 1\n---\n## checkout: Checkout\nstage: build\n- [ ] Pay\n## old: Old\nstage: delivered\n".to_string(),
+                    text: "---\npolter: 1\n---\n## checkout: Checkout\nstage: build\n- [ ] Pay\n## old: Old\nstage: delivered\n\n#### rule keep-cents: Money is kept in cents.\n".to_string(),
                     summary: "Plan".to_string(),
                     rationale: "Cards for Dispatch".to_string(),
                     auto_start_label: "cli".to_string(),
@@ -309,6 +461,17 @@ mod tests {
             !run.card_text.is_empty(),
             "the card's text is what the classifier reads"
         );
+        assert!(
+            run.agent_context.contains("Money is kept in cents."),
+            "the agent reads the active Rules: {:?}",
+            run.agent_context
+        );
+        assert!(
+            run.agent_context.contains("checkout"),
+            "and the card it works on: {:?}",
+            run.agent_context
+        );
+        assert!(run.agent_context.chars().count() <= wedge::AGENT_CONTEXT_CHARS);
 
         let cards = call::<local_v1::ListHostCardsResponse>(
             &harness,
@@ -346,6 +509,75 @@ mod tests {
             .expect("agent run");
         assert_ne!(run.status, agentrun::STATUS_OPEN);
         assert_eq!(run.task, "pay with cards");
+        assert_eq!(run.card_slug, "checkout");
+        assert_eq!(run.outcome, None, "an empty request only closes the run");
+        let card_id = harness
+            .core
+            .store()
+            .load_work_snapshot(&project.id)
+            .expect("snapshot")
+            .card("checkout")
+            .map(|card| card.id.clone())
+            .expect("card");
+        let history = |harness: &Harness| {
+            harness
+                .core
+                .store()
+                .list_subject_changes(&project.id, "", &card_id, 20)
+                .expect("history")
+        };
+        assert!(
+            history(&harness)
+                .iter()
+                .all(|row| row.agent_run_id != started.agent_run_id),
+            "an empty request writes no Activity"
+        );
+
+        let started = call::<local_v1::StartHostAgentRunResponse>(
+            &harness,
+            "/polterware.local.v1.DispatchHostService/StartHostAgentRun",
+            &format!(
+                "{{\"projectId\":{},\"task\":\"pay with cards\",\"cardSlug\":\"checkout\"}}",
+                serde_json::to_string(&project.id).unwrap()
+            ),
+        );
+        let _ = call::<local_v1::CompleteHostAgentRunResponse>(
+            &harness,
+            "/polterware.local.v1.DispatchHostService/CompleteHostAgentRun",
+            &format!(
+                "{{\"agentRunId\":{},\"dispatchRunId\":\"d1\",\"status\":\"COMPLETED\",\"agent\":\"codex\",\"model\":\"gpt-5\",\"branch\":\"dispatch/d1\",\"filesChanged\":\"3\",\"insertions\":\"40\",\"deletions\":\"2\",\"costUsd\":0.25,\"runMs\":\"83000\",\"summary\":\"Added the Pay flow.\\nTests pass.\"}}",
+                serde_json::to_string(&started.agent_run_id).unwrap()
+            ),
+        );
+        let run = harness
+            .core
+            .store()
+            .get_agent_run(&started.agent_run_id)
+            .expect("agent run");
+        assert_eq!(run.status, agentrun::STATUS_COMPLETED);
+        let outcome = run.outcome.expect("the outcome is stored");
+        assert_eq!(outcome.agent, "codex");
+        assert_eq!(outcome.model, "gpt-5");
+        assert_eq!(outcome.status, "COMPLETED");
+        assert_eq!(outcome.branch, "dispatch/d1");
+        assert_eq!(
+            (outcome.files_changed, outcome.insertions, outcome.deletions),
+            (3, 40, 2)
+        );
+        assert_eq!(outcome.run_ms, 83000);
+        let rows = history(&harness);
+        let entry = rows
+            .iter()
+            .find(|row| row.agent_run_id == started.agent_run_id)
+            .expect("the delegation is in the card's Activity");
+        assert_eq!(entry.summary, "Delegated to codex / gpt-5: completed");
+        let payload: serde_json::Value = serde_json::from_str(&entry.payload_json).unwrap();
+        let rationale = payload["rationale"].as_str().unwrap();
+        assert!(rationale.contains("3 files changed (+40 -2)"), "{rationale}");
+        assert!(rationale.contains("$0.25"), "{rationale}");
+        assert!(rationale.contains("1m 23s"), "{rationale}");
+        assert!(rationale.contains("branch dispatch/d1"), "{rationale}");
+        assert!(rationale.contains("Added the Pay flow.\nTests pass."), "{rationale}");
 
         let refused = harness.unary(
             "/polterware.local.v1.DispatchHostService/ResolveRun",

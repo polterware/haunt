@@ -929,6 +929,15 @@ pub struct StartHostAgentRunRequest {
     pub task: String,
     #[serde(rename = "cardSlug")]
     pub card_slug: String,
+    /// conversation_id names the Dispatch conversation the run belongs to, and
+    /// conversation_title the name it shows (its given name, else its first
+    /// message), so the AgentRun links back to the chat that started it.
+    #[serde(rename = "conversationId")]
+    pub conversation_id: String,
+    #[serde(rename = "conversationTitle")]
+    pub conversation_title: String,
+    #[serde(rename = "dispatchRunId")]
+    pub dispatch_run_id: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -966,6 +975,12 @@ pub struct CompleteHostAgentRunRequest {
     pub run_ms: i64,
     /// summary is the agent's final report, capped near 4000 characters.
     pub summary: String,
+    /// conversation_id and conversation_title complete what start sent, for a
+    /// host that could not name the conversation when the AgentRun opened.
+    #[serde(rename = "conversationId")]
+    pub conversation_id: String,
+    #[serde(rename = "conversationTitle")]
+    pub conversation_title: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

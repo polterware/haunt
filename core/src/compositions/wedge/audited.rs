@@ -32,6 +32,29 @@ pub struct AuditedWriteResult<T> {
     pub result: T,
 }
 
+/// Names the AgentRun a delegated agent's writes join, when the write itself
+/// names none: Dispatch exports it to the agent it starts.
+pub const AGENT_RUN_ID_ENV: &str = "HAUNT_AGENT_RUN_ID";
+
+/// The open AgentRun of `project_id` that `HAUNT_AGENT_RUN_ID` names, empty
+/// when the variable is unset or does not name an open run of that project, so
+/// a stale or foreign id falls back silently to the write's own run.
+pub fn ambient_agent_run_id(store: &Store, project_id: &str) -> String {
+    let Ok(id) = std::env::var(AGENT_RUN_ID_ENV) else {
+        return String::new();
+    };
+    let id = id.trim();
+    if id.is_empty() {
+        return String::new();
+    }
+    match store.get_agent_run(id) {
+        Ok(run) if run.status == agentrun::STATUS_OPEN && run.project_id == project_id => {
+            id.to_string()
+        }
+        _ => String::new(),
+    }
+}
+
 /// Validates the open run (or starts a human run when `agent_run_id` is empty
 /// and `actor_kind` is human), runs the mutation, appends a change step, and
 /// completes auto-started runs.
@@ -49,7 +72,12 @@ pub fn execute_audited_write<T>(
     }
 
     let now = OffsetDateTime::now_utc();
-    let mut run_id = env.agent_run_id.clone();
+    let mut run_id = env.agent_run_id.trim().to_string();
+    // A delegated agent's writes join the AgentRun Dispatch opened for it
+    // unless the write names one itself; a human write never does.
+    if run_id.is_empty() && kind != agentrun::ACTOR_KIND_HUMAN {
+        run_id = ambient_agent_run_id(store, &env.project_id);
+    }
     let mut auto_complete = false;
 
     if run_id.is_empty() {

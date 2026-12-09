@@ -69,6 +69,12 @@ message StartHostAgentRunRequest {
   string project_id = 1;
   string task = 2;
   string card_slug = 3;
+  // conversation_id names the Dispatch conversation the run belongs to, and
+  // conversation_title the name it shows (its given name, else its first
+  // message), so the AgentRun links back to the chat that started it.
+  string conversation_id = 4;
+  string conversation_title = 5;
+  string dispatch_run_id = 6;
 }
 message StartHostAgentRunResponse { string agent_run_id = 1; }
 
@@ -91,6 +97,10 @@ message CompleteHostAgentRunRequest {
   int64 run_ms = 11;
   // summary is the agent's final report, capped near 4000 characters.
   string summary = 12;
+  // conversation_id and conversation_title complete what start sent, for a
+  // host that could not name the conversation when the AgentRun opened.
+  string conversation_id = 13;
+  string conversation_title = 14;
 }
 message CompleteHostAgentRunResponse {}
 

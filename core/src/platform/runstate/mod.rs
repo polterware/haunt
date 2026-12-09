@@ -159,8 +159,10 @@ unsafe extern "C" {
 }
 
 /// Returns the live core for `db_path`. A stale file is removed and reported as
-/// not found.
+/// not found; a core that serves another database (its `dbPath` does not
+/// canonicalize to `db_path`) is not this database's core.
 pub fn read_core(db_path: impl AsRef<Path>) -> Option<Core> {
+    let db_path = db_path.as_ref();
     let path = core_path(db_path);
     let body = fs::read(&path).ok()?;
     let Ok(core) = serde_json::from_slice::<Core>(&body) else {
@@ -169,6 +171,9 @@ pub fn read_core(db_path: impl AsRef<Path>) -> Option<Core> {
     };
     if !pid_alive(core.pid) {
         let _ = fs::remove_file(&path);
+        return None;
+    }
+    if !core.db_path.is_empty() && !super::same_database(&core.db_path, db_path) {
         return None;
     }
     Some(core)
@@ -214,6 +219,35 @@ mod tests {
         assert_eq!(log_path(db), Path::new("/tmp/data/run/core.log"));
         assert_eq!(lock_path(db), Path::new("/tmp/data/run/core.lock"));
         assert_eq!(dir("local.db"), Path::new("run"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_core_json_written_with_a_symlinked_path_is_the_same_database() {
+        use std::os::unix::fs::symlink;
+        let tmp = tempfile::tempdir().expect("temp dir");
+        let real = tmp.path().join("haunt");
+        let alias = tmp.path().join("polterware");
+        fs::create_dir_all(&real).expect("real dir");
+        symlink(&real, &alias).expect("symlink");
+        let started_at = OffsetDateTime::from_unix_timestamp(1_767_225_600).expect("timestamp");
+        let core = Core {
+            pid: std::process::id() as i32,
+            endpoint: "http://127.0.0.1:1234".to_string(),
+            token: "token".to_string(),
+            db_path: alias.join("local.db").display().to_string(),
+            build: "build".to_string(),
+            started_at,
+        };
+        let db_path = real.join("local.db");
+        write_json(core_path(&db_path), &core).expect("write core");
+        assert_eq!(read_core(&db_path), Some(core.clone()));
+        assert_eq!(read_core(alias.join("local.db")), Some(core.clone()));
+
+        // A core that names another database is not this database's core.
+        let other = tmp.path().join("elsewhere").join("local.db");
+        write_json(core_path(&other), &core).expect("write other core");
+        assert_eq!(read_core(&other), None);
     }
 
     #[test]

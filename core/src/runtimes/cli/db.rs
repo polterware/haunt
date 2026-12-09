@@ -5,8 +5,9 @@ use std::env;
 use std::io;
 use std::path::Path;
 
-/// The database shared with the Desktop: `<user config dir>/polterware/local.db`
-/// (the Desktop's app data directory on macOS, Linux, and Windows).
+/// The database shared with the Desktop: `<user data dir>/haunt/local.db`
+/// (canonicalized, so the `polterware` data directory alias names the same
+/// file), or the `POLTERWARE_DB` override.
 pub fn default_db() -> String {
     resolve_db_path(
         crate::platform::env::var_os("POLTERWARE_DB").filter(|p| !p.is_empty()),
@@ -18,8 +19,12 @@ fn resolve_db_path(
     path: Option<std::ffi::OsString>,
     data_dir: impl FnOnce() -> std::path::PathBuf,
 ) -> String {
-    path.map(|path| path.to_string_lossy().into_owned())
-        .unwrap_or_else(|| data_dir().join("local.db").to_string_lossy().into_owned())
+    let path = path
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| data_dir().join("local.db"));
+    crate::platform::canonical_db_path(path)
+        .to_string_lossy()
+        .into_owned()
 }
 
 /// Go's `os.UserConfigDir`.
@@ -108,7 +113,27 @@ mod tests {
         let db = resolve_db_path(Some("/tmp/custom.db".into()), || {
             panic!("must not migrate default data")
         });
-        assert_eq!(db, "/tmp/custom.db");
+        assert_eq!(
+            db,
+            crate::platform::canonical_db_path("/tmp/custom.db")
+                .to_string_lossy()
+                .into_owned()
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlinked_data_directory_resolves_to_its_target() {
+        let root = tempfile::tempdir().expect("temp dir");
+        let real = root.path().join("haunt");
+        let alias = root.path().join("polterware");
+        std::fs::create_dir_all(&real).expect("real dir");
+        std::os::unix::fs::symlink(&real, &alias).expect("symlink");
+        let db = resolve_db_path(None, || alias.clone());
+        let expected = crate::platform::canonical_db_path(real.join("local.db"))
+            .to_string_lossy()
+            .into_owned();
+        assert_eq!(db, expected);
     }
 
     #[cfg(target_os = "macos")]

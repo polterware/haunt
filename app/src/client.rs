@@ -51,17 +51,22 @@ struct CoreFile {
     token: String,
     #[serde(default)]
     pid: i32,
+    #[serde(default)]
+    db_path: String,
 }
 
 /// The database every Polterware client shares: `POLTERWARE_DB`, else
-/// `~/Library/Application Support/polterware/local.db`, the Desktop's.
+/// `<user data dir>/haunt/local.db`, canonicalized so the `polterware` data
+/// directory alias names the same file.
 pub fn database_path() -> PathBuf {
-    if let Some(path) =
+    let path = if let Some(path) =
         haunt_core::platform::env::var_os("POLTERWARE_DB").filter(|path| !path.is_empty())
     {
-        return PathBuf::from(path);
-    }
-    haunt_core::platform::user_data_dir().join("local.db")
+        PathBuf::from(path)
+    } else {
+        haunt_core::platform::user_data_dir().join("local.db")
+    };
+    haunt_core::platform::canonical_db_path(path)
 }
 
 fn run_dir(db: &Path) -> PathBuf {
@@ -87,6 +92,10 @@ pub fn discover(db: &Path) -> Result<Core, CoreError> {
     let state: CoreFile = serde_json::from_str(&body)
         .map_err(|error| CoreError::Rpc(format!("parse {}: {error}", path.display())))?;
     if !pid_alive(state.pid) {
+        return Err(CoreError::NotRunning);
+    }
+    if !state.db_path.is_empty() && !haunt_core::platform::same_database(state.db_path.as_str(), db)
+    {
         return Err(CoreError::NotRunning);
     }
     loopback(&state.endpoint, &state.token)
@@ -618,5 +627,36 @@ mod tests {
     fn a_missing_core_file_is_not_running() {
         let dir = std::env::temp_dir().join(format!("pw-gpui-{}", std::process::id()));
         assert_eq!(discover(&dir.join("local.db")), Err(CoreError::NotRunning));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_core_json_written_with_a_symlinked_path_serves_the_same_database() {
+        use std::os::unix::fs::symlink;
+        let root = std::env::temp_dir().join(format!("haunt-gpui-core-{}", std::process::id()));
+        let real = root.join("haunt");
+        let alias = root.join("polterware");
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(real.join("run")).expect("run dir");
+        symlink(&real, &alias).expect("symlink");
+        let core = serde_json::json!({
+            "pid": std::process::id(),
+            "endpoint": "http://127.0.0.1:4567",
+            "token": "t",
+            "dbPath": alias.join("local.db").display().to_string(),
+        });
+        fs::write(real.join("run/core.json"), core.to_string()).expect("core.json");
+        let found = discover(&real.join("local.db")).expect("same database");
+        assert_eq!(found.endpoint, "http://127.0.0.1:4567");
+
+        // A core file that names another database is not this one's core.
+        let other = root.join("elsewhere");
+        fs::create_dir_all(other.join("run")).expect("other run dir");
+        fs::write(other.join("run/core.json"), core.to_string()).expect("other core.json");
+        assert_eq!(
+            discover(&other.join("local.db")),
+            Err(CoreError::NotRunning)
+        );
+        fs::remove_dir_all(&root).expect("cleanup");
     }
 }

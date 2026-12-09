@@ -49,6 +49,11 @@ fn run_serve_with_db_check_interval(
     args: &[String],
     db_check_interval: Duration,
 ) -> CliResult {
+    // The `polterware` data directory symlinks to `haunt`: one database, one
+    // canonical path in `core.json`, whichever directory a caller names.
+    let db_path = crate::platform::canonical_db_path(db_path);
+    let db_path = db_path.to_string_lossy();
+    let db_path = db_path.as_ref();
     let mut flags = FlagSet::new("serve");
     flags.string_flag("listen", "127.0.0.1:0", "loopback listen address");
     flags.string_flag(
@@ -300,7 +305,12 @@ mod tests {
         };
         assert!(core.endpoint.starts_with("http://127.0.0.1:"));
         assert_eq!(core.token, "serve-test-token");
-        assert_eq!(core.db_path, db_path);
+        assert_eq!(
+            core.db_path,
+            crate::platform::canonical_db_path(&db_path)
+                .to_string_lossy()
+                .into_owned()
+        );
         assert!(!core.build.is_empty(), "the build id names this binary");
 
         let clients = coreclient::new(&core, "cli");

@@ -1,9 +1,9 @@
 //! Settings (`SettingsView` in `@polterware/feature-settings`): the one settings dialog over
 //! the page, polterware-ui's [`settings_dialog`], titled by its scope. Project settings (the
 //! sidebar's footer) has General and Danger zone under the Project
-//! group; App settings (the title bar's gear, beside Commander) has the Agents group (MCP
-//! server, Agent setup, Hooks, AI skill) and the App group (Shortcuts,
-//! Appearance, Local core, Danger zone). The panel's heading is `Group / Label`, the
+//! group; App settings (the sidebar footer, on every screen) has the Agents group (the
+//! machine-wide Command line and MCP helper, since agent setup is the Agents page's) and the App
+//! group (Shortcuts, Appearance, Local core, Danger zone). The panel's heading is `Group / Label`, the
 //! App group's only its label. The rail's search finds the settings of the open scope, the
 //! shortcuts, and the CLI's commands, and a result opens its page.
 //!
@@ -64,6 +64,8 @@ pub struct SettingsView {
     // Agents.
     /// One switch per agent and knowledge switch, keyed `agent/name`.
     knowledge_switches: BTreeMap<String, Entity<Switch>>,
+    agent_search: Entity<TextInput>,
+    agent_open: std::collections::HashSet<String>,
     // App.
     transparency: Entity<Switch>,
     auto_start: Entity<Switch>,
@@ -83,6 +85,30 @@ impl SettingsView {
                 .pill()
         });
         cx.observe(&search, |_, _, cx| cx.notify()).detach();
+        let agent_search = cx.new({
+            let view = view.clone();
+            move |cx| {
+                TextInput::new(cx)
+                    .placeholder("Search agents\u{2026}")
+                    .pill()
+                    .on_cancel({
+                        let view = view.clone();
+                        move |window, cx| {
+                            let view = view.clone();
+                            window.defer(cx, move |_, cx| {
+                                if let Some(view) = view.upgrade() {
+                                    view.update(cx, |this, cx| {
+                                        this.agent_search
+                                            .update(cx, |input, cx| input.set_text("", cx));
+                                        cx.notify();
+                                    });
+                                }
+                            });
+                        }
+                    })
+            }
+        });
+        cx.observe(&agent_search, |_, _, cx| cx.notify()).detach();
         let name = cx.new(|cx| TextInput::new(cx).size(FieldSize::Md));
         let description = cx.new(|cx| TextInput::new(cx).multiline());
         cx.observe(&name, |_, _, cx| cx.notify()).detach();
@@ -133,6 +159,8 @@ impl SettingsView {
             ask_focus: cx.focus_handle(),
             ask_focus_due: false,
             knowledge_switches: BTreeMap::new(),
+            agent_search,
+            agent_open: std::collections::HashSet::new(),
             transparency,
             auto_start,
             idle_picker: Picker::new(cx),
@@ -234,11 +262,6 @@ impl SettingsView {
             entry(SettingsTab::Agents, "MCP helper", "MCP helper")
                 .description("Start or stop the local MCP helper agents connect to.")
                 .keywords("agents mcp helper server process database copy command cursor config"),
-            entry(SettingsTab::Agents, "Agents", "Agents")
-                .description(
-                    "Per installed agent: its skill, MCP client, session hook, and knowledge switches.",
-                )
-                .keywords("agent claude codex cursor grok gemini qwen copilot antigravity skill polter plugin marketplace mcp client hooks session start status stop lint context"),
             entry(SettingsTab::Appearance, "Appearance", "App icon")
                 .description("Choose the Haunt icon shown in the Dock and Finder on macOS.")
                 .keywords("appearance icon dock default ice fire"),
@@ -425,6 +448,23 @@ impl Render for SettingsView {
     }
 }
 
+/// The global Agents page reuses the settings controls and their callbacks.
+pub struct AgentsView {
+    settings: Entity<SettingsView>,
+}
+impl AgentsView {
+    pub fn new(settings: Entity<SettingsView>, cx: &mut Context<Self>) -> Self {
+        cx.observe(&settings, |_, _, cx| cx.notify()).detach();
+        Self { settings }
+    }
+}
+impl Render for AgentsView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.settings
+            .update(cx, |view, cx| view.agent_route(window, cx))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use polterware_ui::patterns::search_settings;
@@ -464,9 +504,6 @@ mod tests {
         for (query, section) in [
             ("command line", "Command line"),
             ("mcp helper", "MCP helper"),
-            ("agents", "Agents"),
-            ("session hook", "Agents"),
-            ("claude plugin", "Agents"),
         ] {
             let hits = search_settings(&app_entries, query);
             assert!(

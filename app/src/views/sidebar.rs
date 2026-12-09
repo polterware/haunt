@@ -1,8 +1,10 @@
-//! The project sidebar (`sidebar.tsx`, `sidebar.css`): Now (Inbox with its open count,
-//! Activity) and Project (Milestones, Canvas, Structure, Knowledge), 20px apart, each under a
-//! label that collapses it (a collapsed group keeps its open row). Settings (the project's) closes
-//! the Project group: it opens the settings dialog on General, and is lit while that dialog shows
-//! the project's settings. The Inbox count is the danger badge while something blocks.
+//! The app sidebar (`sidebar.tsx`, `sidebar.css`): on every screen, with the project's groups
+//! (Now: Inbox with its open count, Activity; Project: Milestones, Canvas, Structure, Knowledge)
+//! 20px apart, each under a label that collapses it (a collapsed group keeps its open row), and
+//! only inside a project. Agents is the top-level route below them. Settings (the project's)
+//! closes the Project group: it opens the settings dialog on General, and is lit while that
+//! dialog shows the project's settings. The footer pins App settings on every screen. The Inbox
+//! count is the danger badge while something blocks.
 
 use gpui::{App, Entity, IntoElement, div, prelude::*, px};
 use polterware_ui::count_badge::{CountBadge, CountTone};
@@ -10,7 +12,7 @@ use polterware_ui::icons::Icon;
 use polterware_ui::patterns::{SidebarItem, SidebarSectionLabel};
 use polterware_ui::theme::Theme;
 
-use crate::state::{AppState, Load, Section, SettingsScope, SettingsTab};
+use crate::state::{AppState, Load, Route, Section, SettingsScope, SettingsTab};
 
 /// `.pw-sidebar-nav`'s gap between its groups.
 const GROUP_GAP: f32 = 20.0;
@@ -116,8 +118,27 @@ pub fn sidebar(state: &Entity<AppState>, cx: &App) -> impl IntoElement + use<> {
                 .flex()
                 .flex_col()
                 .gap(px(GROUP_GAP))
-                .child(group("Now", &Section::NOW, false))
-                .child(group("Project", &Section::PROJECT, true)),
+                .when(matches!(app.route(), Route::Project { .. }), |nav| {
+                    nav.child(group("Now", &Section::NOW, false)).child(group(
+                        "Project",
+                        &Section::PROJECT,
+                        true,
+                    ))
+                })
+                .child(
+                    SidebarItem::new("sidebar-agents", "Agents")
+                        .icon(Icon::Bot)
+                        .active(matches!(app.route(), Route::Agents))
+                        .on_click({
+                            let state = state.clone();
+                            move |_, cx| {
+                                state.update(cx, |state, cx| {
+                                    state.go_agents(cx);
+                                    cx.notify();
+                                });
+                            }
+                        }),
+                ),
         )
         .child(
             div().px(px(theme.space_2)).pb(px(theme.space_1)).child(

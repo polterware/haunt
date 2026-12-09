@@ -1,7 +1,7 @@
 //! Settings' state (`SettingsView` and its host in `App.tsx`, the writes in
 //! `workspace/persist.ts`, the Electron main process's MCP, core, and preference controllers):
 //! the one settings dialog over the page, open on a tab of either scope, Project settings
-//! (from the sidebar's footer) or App settings (beside Commander in the title bar), and what
+//! (from the sidebar's footer) or App settings (also the sidebar's footer), and what
 //! its pages read and write.
 //!
 //! General reads project settings; Agent setup and Hooks read the setup doctor. The MCP helper
@@ -23,7 +23,8 @@ use crate::client::{self, Core, CoreError};
 use crate::contracts::{
     AgentSetup, ApplyAgentSetupRequest, ArchiveProjectRequest, GetAgentSetupRequest,
     GetProjectSettingsRequest, Project, ProjectSettings, ResetLocalStoreRequest,
-    SaveProjectRequest, SaveProjectSettingsRequest, SetAgentKnowledgeSwitchRequest, SetAgentsSyncRequest,
+    SaveProjectRequest, SaveProjectSettingsRequest, SetAgentKnowledgeSwitchRequest,
+    SetAgentLevelRequest, SetAgentsSyncRequest,
 };
 use crate::mcp::{self, McpClient, McpStatus};
 use crate::prefs::{self, AppIcon, AppearancePrefs, CorePrefs, Idle, QuitMode};
@@ -418,6 +419,49 @@ impl AppState {
         .detach();
     }
 
+    pub fn set_agent_level(&mut self, agent: String, level: String, cx: &mut Context<Self>) {
+        if self.settings.setup_busy {
+            return;
+        }
+        let Some(core) = self.ready_core() else {
+            self.toast("The local core is not running.", true);
+            return;
+        };
+        let project_id = self.open_project_id().unwrap_or_default();
+        self.settings.setup_busy = true;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_spawn(async move {
+                    core.agent_run().set_agent_level(&SetAgentLevelRequest {
+                        agent,
+                        level,
+                        project_id,
+                    })
+                })
+                .await;
+            let _ = this.update(cx, |state, cx| {
+                state.settings.setup_busy = false;
+                match result {
+                    Ok(response) => {
+                        if let Some(setup) = response.setup {
+                            state.settings.setup = Load::Ready(setup);
+                        }
+                    }
+                    Err(error) => {
+                        state.toast(
+                            message(&error, "Could not change the guidance level."),
+                            true,
+                        );
+                        state.load_agent_setup(cx);
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     /// Turns one knowledge switch of one agent on or off, installing or removing its hook in the
     /// agent's own file; the setup comes back from the core. A failure rereads the setup so the
     /// switch returns to what the core holds.
@@ -441,14 +485,13 @@ impl AppState {
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_spawn(async move {
-                    core.agent_run().set_agent_knowledge_switch(
-                        &SetAgentKnowledgeSwitchRequest {
+                    core.agent_run()
+                        .set_agent_knowledge_switch(&SetAgentKnowledgeSwitchRequest {
                             agent,
                             name,
                             enabled,
                             project_id,
-                        },
-                    )
+                        })
                 })
                 .await;
             let _ = this.update(cx, |state, cx| {

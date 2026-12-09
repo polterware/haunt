@@ -860,6 +860,12 @@ pub struct ResolveRunResponse {
     pub tech: Vec<String>,
     #[serde(rename = "cardText")]
     pub card_text: String,
+    /// agent_context is a compact markdown block of what the project knows about
+    /// the work (its active rules, the brief of the area the run touches, and the
+    /// card's text), most specific first and capped near 8000 characters. Dispatch
+    /// prepends it to the agent's prompt; empty when there is nothing to say.
+    #[serde(rename = "agentContext")]
+    pub agent_context: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -913,12 +919,34 @@ pub struct StartHostAgentRunResponse {
     pub agent_run_id: String,
 }
 
-/// CompleteHostAgentRun closes it when the delegation ends.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// CompleteHostAgentRun closes it when the delegation ends, with what the run
+/// did. Every field after agent_run_id is optional: an empty request only
+/// closes the AgentRun, as it did before the outcome existed.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct CompleteHostAgentRunRequest {
     #[serde(rename = "agentRunId")]
     pub agent_run_id: String,
+    #[serde(rename = "dispatchRunId")]
+    pub dispatch_run_id: String,
+    /// status is the run's final status: COMPLETED, FAILED, CANCELLED, TIMED_OUT,
+    /// or ORPHANED.
+    pub status: String,
+    pub agent: String,
+    pub model: String,
+    pub branch: String,
+    #[serde(rename = "filesChanged", with = "crate::proto_json::int64")]
+    pub files_changed: i64,
+    #[serde(with = "crate::proto_json::int64")]
+    pub insertions: i64,
+    #[serde(with = "crate::proto_json::int64")]
+    pub deletions: i64,
+    #[serde(rename = "costUsd", deserialize_with = "crate::proto_json::double")]
+    pub cost_usd: f64,
+    #[serde(rename = "runMs", with = "crate::proto_json::int64")]
+    pub run_ms: i64,
+    /// summary is the agent's final report, capped near 4000 characters.
+    pub summary: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

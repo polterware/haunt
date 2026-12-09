@@ -37,6 +37,11 @@ message ResolveRunResponse {
   repeated string kinds = 2;
   repeated string tech = 3;
   string card_text = 4;
+  // agent_context is a compact markdown block of what the project knows about
+  // the work (its active rules, the brief of the area the run touches, and the
+  // card's text), most specific first and capped near 8000 characters. Dispatch
+  // prepends it to the agent's prompt; empty when there is nothing to say.
+  string agent_context = 5;
 }
 
 message HostCard {
@@ -67,8 +72,26 @@ message StartHostAgentRunRequest {
 }
 message StartHostAgentRunResponse { string agent_run_id = 1; }
 
-// CompleteHostAgentRun closes it when the delegation ends.
-message CompleteHostAgentRunRequest { string agent_run_id = 1; }
+// CompleteHostAgentRun closes it when the delegation ends, with what the run
+// did. Every field after agent_run_id is optional: an empty request only
+// closes the AgentRun, as it did before the outcome existed.
+message CompleteHostAgentRunRequest {
+  string agent_run_id = 1;
+  string dispatch_run_id = 2;
+  // status is the run's final status: COMPLETED, FAILED, CANCELLED, TIMED_OUT,
+  // or ORPHANED.
+  string status = 3;
+  string agent = 4;
+  string model = 5;
+  string branch = 6;
+  int64 files_changed = 7;
+  int64 insertions = 8;
+  int64 deletions = 9;
+  double cost_usd = 10;
+  int64 run_ms = 11;
+  // summary is the agent's final report, capped near 4000 characters.
+  string summary = 12;
+}
 message CompleteHostAgentRunResponse {}
 
 service DispatchHostService {

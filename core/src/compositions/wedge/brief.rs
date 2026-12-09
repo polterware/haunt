@@ -164,6 +164,70 @@ pub fn node_for_path(
     Ok((found, ok))
 }
 
+/// Bounds the context a delegated agent starts with, in characters.
+pub const AGENT_CONTEXT_CHARS: usize = 8000;
+
+/// What a delegated agent should know before it starts: the brief of the card
+/// it works on (its spec, tasks, and every Rule that holds for it), else the
+/// brief of the Structure node `dir` falls under, else the project's Rules.
+/// It is empty when the project has nothing to say, and cut to
+/// [`AGENT_CONTEXT_CHARS`] at a line.
+pub fn run_agent_context(
+    store: &storepkg::Store,
+    project_id: &str,
+    card_slug: &str,
+    dir: &str,
+) -> anyhow::Result<String> {
+    let snapshot = store.load_work_snapshot(project_id)?;
+    let card_slug = card_slug.trim();
+    let target = if snapshot
+        .cards
+        .iter()
+        .any(|card| card.status == work::CARD_ACTIVE && card.slug == card_slug)
+    {
+        card_slug.to_string()
+    } else {
+        match super::repos::run_node(store, project_id, "", dir) {
+            Ok((node, true)) => node.path,
+            _ => String::new(),
+        }
+    };
+    let text = if target.is_empty() {
+        let (_, project) = polter::rules_for(&snapshot.rules, &[]);
+        if project.is_empty() {
+            return Ok(String::new());
+        }
+        let mut lines = vec!["Rules:".to_string()];
+        lines.extend(
+            project
+                .iter()
+                .map(|rule| format!("- {} (whole project)", rule.statement)),
+        );
+        lines.join("\n")
+    } else {
+        query_brief(
+            store,
+            &snapshot,
+            &structure::MultiScope::default(),
+            &target,
+            (AGENT_CONTEXT_CHARS / 4) as i32,
+        )?
+    };
+    Ok(cap_lines(text.trim(), AGENT_CONTEXT_CHARS))
+}
+
+/// Cuts text to at most `max` characters, at the last whole line.
+fn cap_lines(text: &str, max: usize) -> String {
+    if text.chars().count() <= max {
+        return text.to_string();
+    }
+    let cut: String = text.chars().take(max).collect();
+    match cut.rfind('\n') {
+        Some(end) => cut[..end].trim_end().to_string(),
+        None => cut,
+    }
+}
+
 /// Bounds the brief the context hook adds per node.
 pub const FILE_CONTEXT_BUDGET: i32 = 400;
 

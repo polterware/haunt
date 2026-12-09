@@ -1,6 +1,7 @@
 //! An AgentRun record: its id, state, and timestamps.
 
 use rand::RngCore;
+use serde::{Deserialize, Serialize};
 use time::{OffsetDateTime, UtcOffset};
 
 pub const STATUS_OPEN: &str = "open";
@@ -51,6 +52,43 @@ pub enum Error {
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
+/// What a delegated run did, as Polterware Dispatch reports it when the run
+/// ends. Every field may be empty: an older Dispatch only closes the AgentRun.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Outcome {
+    #[serde(default)]
+    pub dispatch_run_id: String,
+    /// The run's final status: COMPLETED, FAILED, CANCELLED, TIMED_OUT, or
+    /// ORPHANED.
+    #[serde(default)]
+    pub status: String,
+    #[serde(default)]
+    pub agent: String,
+    #[serde(default)]
+    pub model: String,
+    #[serde(default)]
+    pub branch: String,
+    #[serde(default)]
+    pub files_changed: i64,
+    #[serde(default)]
+    pub insertions: i64,
+    #[serde(default)]
+    pub deletions: i64,
+    #[serde(default)]
+    pub cost_usd: f64,
+    #[serde(default)]
+    pub run_ms: i64,
+    #[serde(default)]
+    pub summary: String,
+}
+
+impl Outcome {
+    /// Reports whether Dispatch sent nothing about the run.
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 /// A minimal AgentRun audit header (the task lives here, not as a step).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Run {
@@ -62,6 +100,10 @@ pub struct Run {
     pub status: String,
     pub created_at: OffsetDateTime,
     pub completed_at: Option<OffsetDateTime>,
+    /// The Work card a delegated run works on, empty for any other run.
+    pub card_slug: String,
+    /// What Dispatch reported when the delegation ended.
+    pub outcome: Option<Outcome>,
 }
 
 impl Default for Run {
@@ -75,6 +117,8 @@ impl Default for Run {
             status: String::new(),
             created_at: OffsetDateTime::UNIX_EPOCH,
             completed_at: None,
+            card_slug: String::new(),
+            outcome: None,
         }
     }
 }
@@ -234,6 +278,8 @@ pub fn start_with_actor(
         status: STATUS_OPEN.to_string(),
         created_at: utc_or_now(now),
         completed_at: None,
+        card_slug: String::new(),
+        outcome: None,
     })
 }
 

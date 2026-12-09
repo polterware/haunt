@@ -104,6 +104,29 @@ message CompleteHostAgentRunRequest {
 }
 message CompleteHostAgentRunResponse {}
 
+// HostConversationRecord is one Haunt record a Dispatch conversation's runs
+// touched: a card, milestone, canvas, doc, rule, or Structure node. It is
+// named apart from Polterware's own ConversationRecord, which agentrun.proto
+// carries in the same package for the reverse lookup.
+message HostConversationRecord {
+  // kind is card, milestone, canvas, doc, rule, or node.
+  string kind = 1;
+  string id = 2;
+  string slug = 3;
+  string title = 4;
+  string project_id = 5;
+  bool archived = 6;
+  bool removed = 7;
+  string last_touched_at = 8;
+}
+
+// ListHostConversationRecords lists the records a conversation's runs touched,
+// newest first. A host that is not running answers with none.
+message DispatchHostServiceListConversationRecordsRequest { string conversation_id = 1; }
+message DispatchHostServiceListConversationRecordsResponse {
+  repeated HostConversationRecord records = 1;
+}
+
 service DispatchHostService {
   rpc ListHostProjects(ListHostProjectsRequest) returns (ListHostProjectsResponse);
   rpc ResolveHostProject(ResolveHostProjectRequest) returns (ResolveHostProjectResponse);
@@ -111,4 +134,5 @@ service DispatchHostService {
   rpc ListHostCards(ListHostCardsRequest) returns (ListHostCardsResponse);
   rpc StartHostAgentRun(StartHostAgentRunRequest) returns (StartHostAgentRunResponse);
   rpc CompleteHostAgentRun(CompleteHostAgentRunRequest) returns (CompleteHostAgentRunResponse);
+  rpc ListConversationRecords(DispatchHostServiceListConversationRecordsRequest) returns (DispatchHostServiceListConversationRecordsResponse);
 }

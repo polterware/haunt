@@ -1834,13 +1834,12 @@ impl AppState {
     }
 
     pub fn push_toast(&mut self, message: impl Into<SharedString>, tone: ToastTone) {
-        let id = self.next_toast;
-        self.next_toast += 1;
-        self.toasts.push(Toast {
-            id,
-            message: message.into(),
-            tone,
-        });
+        self.push_toast_id(message, tone);
+    }
+
+    /// Pushes a toast and returns the id it holds, so an action can be attached to it.
+    fn push_toast_id(&mut self, message: impl Into<SharedString>, tone: ToastTone) -> u64 {
+        push_visible_toast(&mut self.toasts, &mut self.next_toast, message.into(), tone)
     }
 
     /// A toast with one action (Undo, Open canvas), gone after `TOAST_ACTION_LIFETIME` as
@@ -1853,8 +1852,7 @@ impl AppState {
         on_click: polterware_ui::Handler,
         cx: &mut Context<Self>,
     ) {
-        self.push_toast(message, tone);
-        let id = self.next_toast - 1;
+        let id = self.push_toast_id(message, tone);
         self.toast_actions.insert(
             id,
             polterware_ui::toast::ToastAction {
@@ -1880,6 +1878,27 @@ impl AppState {
         self.toasts.retain(|toast| toast.id != id);
         self.toast_actions.remove(&id);
     }
+}
+
+/// Pushes a toast and returns the id it holds. The same text and tone already on screen is
+/// not stacked on itself: a request retried and failing the same way keeps its one toast
+/// instead of piling copies, and that id comes back so an action can hang on it.
+fn push_visible_toast(
+    toasts: &mut Vec<Toast>,
+    next_toast: &mut u64,
+    message: SharedString,
+    tone: ToastTone,
+) -> u64 {
+    if let Some(toast) = toasts
+        .iter()
+        .find(|toast| toast.tone == tone && toast.message == message)
+    {
+        return toast.id;
+    }
+    let id = *next_toast;
+    *next_toast += 1;
+    toasts.push(Toast { id, message, tone });
+    id
 }
 
 /// A doc the Composer creates.
@@ -2119,9 +2138,55 @@ fn read_projects(core: &Core) -> Result<Vec<ProjectRow>, CoreError> {
 
 #[cfg(test)]
 mod tests {
-    use super::{NewRecord, history_entries, inbox_order, learn};
+    use super::{NewRecord, history_entries, inbox_order, learn, push_visible_toast};
     use crate::contracts::InboxItem;
     use crate::dispatch::contracts::DispatchRunEvent;
+    use polterware_ui::toast::ToastTone;
+
+    #[test]
+    fn a_repeated_toast_keeps_the_one_on_screen() {
+        let mut toasts = Vec::new();
+        let mut next = 1;
+        let first = push_visible_toast(
+            &mut toasts,
+            &mut next,
+            "Could not save.".into(),
+            ToastTone::Danger,
+        );
+        let again = push_visible_toast(
+            &mut toasts,
+            &mut next,
+            "Could not save.".into(),
+            ToastTone::Danger,
+        );
+        assert_eq!((first, again), (1, 1));
+        assert_eq!(toasts.len(), 1);
+        push_visible_toast(
+            &mut toasts,
+            &mut next,
+            "Could not save.".into(),
+            ToastTone::Success,
+        );
+        push_visible_toast(
+            &mut toasts,
+            &mut next,
+            "Could not load.".into(),
+            ToastTone::Danger,
+        );
+        assert_eq!(
+            toasts.iter().map(|toast| toast.id).collect::<Vec<_>>(),
+            [1, 2, 3]
+        );
+        toasts.retain(|toast| toast.id != first);
+        let after_dismiss = push_visible_toast(
+            &mut toasts,
+            &mut next,
+            "Could not save.".into(),
+            ToastTone::Danger,
+        );
+        assert_eq!(after_dismiss, 4);
+        assert_eq!(toasts.len(), 3);
+    }
 
     #[test]
     fn activity_keeps_the_dispatch_entries_that_started_merged_or_failed() {

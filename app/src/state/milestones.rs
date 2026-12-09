@@ -923,8 +923,7 @@ impl AppState {
         let Some(core) = self.ready_core() else {
             return;
         };
-        self.push_toast(message, ToastTone::Info);
-        let id = self.next_toast - 1;
+        let id = self.push_toast_id(message, ToastTone::Info);
         let weak = cx.entity().downgrade();
         self.toast_actions.insert(
             id,

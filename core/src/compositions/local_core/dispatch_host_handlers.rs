@@ -238,7 +238,12 @@ fn host_run_outcome(message: &local_v1::CompleteHostAgentRunRequest) -> agentrun
         deletions: message.deletions,
         cost_usd: message.cost_usd,
         run_ms: message.run_ms,
-        summary: message.summary.trim().chars().take(OUTCOME_SUMMARY_CHARS).collect(),
+        summary: message
+            .summary
+            .trim()
+            .chars()
+            .take(OUTCOME_SUMMARY_CHARS)
+            .collect(),
     }
 }
 
@@ -573,11 +578,17 @@ mod tests {
         assert_eq!(entry.summary, "Delegated to codex / gpt-5: completed");
         let payload: serde_json::Value = serde_json::from_str(&entry.payload_json).unwrap();
         let rationale = payload["rationale"].as_str().unwrap();
-        assert!(rationale.contains("3 files changed (+40 -2)"), "{rationale}");
+        assert!(
+            rationale.contains("3 files changed (+40 -2)"),
+            "{rationale}"
+        );
         assert!(rationale.contains("$0.25"), "{rationale}");
         assert!(rationale.contains("1m 23s"), "{rationale}");
         assert!(rationale.contains("branch dispatch/d1"), "{rationale}");
-        assert!(rationale.contains("Added the Pay flow.\nTests pass."), "{rationale}");
+        assert!(
+            rationale.contains("Added the Pay flow.\nTests pass."),
+            "{rationale}"
+        );
 
         let refused = harness.unary(
             "/polterware.local.v1.DispatchHostService/ResolveRun",

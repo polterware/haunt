@@ -558,7 +558,15 @@ mod tests {
         let theme = Theme::dark();
         let node = test_node();
         let style = read_style(&node.props);
-        let paint = surface("M0 0H10V10H0Z".into(), &node, &style, false, false, None, &theme);
+        let paint = surface(
+            "M0 0H10V10H0Z".into(),
+            &node,
+            &style,
+            false,
+            false,
+            None,
+            &theme,
+        );
         assert_eq!(paint.face, Some(theme.color_surface));
         assert_eq!(
             paint.line,
@@ -577,13 +585,28 @@ mod tests {
         let mut style = read_style(&node.props);
         style.fill = "blue".into();
         write_style(&mut node.props, &style);
-        let custom_fill = surface("M0 0H10V10H0Z".into(), &node, &style, false, false, None, &theme);
+        let custom_fill = surface(
+            "M0 0H10V10H0Z".into(),
+            &node,
+            &style,
+            false,
+            false,
+            None,
+            &theme,
+        );
         assert_eq!(custom_fill.face, Some(theme.status_info.background));
         assert!(matches!(custom_fill.line, Line::Lit { .. }));
 
         style.stroke = "red".into();
-        let custom_stroke =
-            surface("M0 0H10V10H0Z".into(), &node, &style, false, false, None, &theme);
+        let custom_stroke = surface(
+            "M0 0H10V10H0Z".into(),
+            &node,
+            &style,
+            false,
+            false,
+            None,
+            &theme,
+        );
         assert_eq!(custom_stroke.line, Line::Color(theme.color_danger));
         assert_eq!(custom_stroke.drop, None);
     }

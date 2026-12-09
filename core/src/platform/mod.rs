@@ -5,12 +5,16 @@ pub mod env;
 /// Resolve and migrate the application's user data directory.
 pub fn user_data_dir() -> std::path::PathBuf {
     #[cfg(test)]
-    { return std::env::temp_dir().join("haunt-core-test"); }
+    {
+        return std::env::temp_dir().join("haunt-core-test");
+    }
     #[cfg(not(test))]
     {
-    use std::path::PathBuf;
-    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
-    user_data_dir_in(&home)
+        use std::path::PathBuf;
+        let home = std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .unwrap_or_default();
+        user_data_dir_in(&home)
     }
 }
 
@@ -22,7 +26,8 @@ pub fn user_data_dir_in(home: &std::path::Path) -> std::path::PathBuf {
     #[cfg(not(test))]
     let parent = std::env::var_os("XDG_DATA_HOME")
         .filter(|p| std::path::Path::new(p).is_absolute())
-        .map(std::path::PathBuf::from).unwrap_or_else(|| home.join(".local/share"));
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| home.join(".local/share"));
     #[cfg(all(not(target_os = "macos"), test))]
     let parent = home.join(".local/share");
     let old = parent.join("polterware");
@@ -32,23 +37,40 @@ pub fn user_data_dir_in(home: &std::path::Path) -> std::path::PathBuf {
 
 fn migrate_data_dir(old: &std::path::Path, new: &std::path::Path) -> std::path::PathBuf {
     use std::fs;
-    if new.exists() { return new.to_path_buf(); }
+    if new.exists() {
+        return new.to_path_buf();
+    }
     if fs::symlink_metadata(old).is_ok_and(|m| m.file_type().is_symlink()) {
         let _ = fs::create_dir_all(new);
         return new.to_path_buf();
     }
     if old.exists() {
-        if let Some(parent) = new.parent() { let _ = fs::create_dir_all(parent); }
+        if let Some(parent) = new.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
         match fs::rename(old, new) {
             Ok(()) => {
-                #[cfg(unix)] { let _ = std::os::unix::fs::symlink(new, old); }
+                #[cfg(unix)]
+                {
+                    let _ = std::os::unix::fs::symlink(new, old);
+                }
                 return new.to_path_buf();
             }
             Err(error) => {
-                if new.exists() { return new.to_path_buf(); }
-                eprintln!("warning: could not migrate {} to {}: {error}", old.display(), new.display());
-                if fs::metadata(old).is_ok_and(|m| m.is_dir()) && !new.exists() { return old.to_path_buf(); }
-                if new.exists() { return new.to_path_buf(); }
+                if new.exists() {
+                    return new.to_path_buf();
+                }
+                eprintln!(
+                    "warning: could not migrate {} to {}: {error}",
+                    old.display(),
+                    new.display()
+                );
+                if fs::metadata(old).is_ok_and(|m| m.is_dir()) && !new.exists() {
+                    return old.to_path_buf();
+                }
+                if new.exists() {
+                    return new.to_path_buf();
+                }
                 let _ = fs::create_dir_all(new);
                 return new.to_path_buf();
             }
@@ -81,7 +103,11 @@ mod data_dir_tests {
     fn user_data_dir_in_migrates_only_under_given_home() {
         let root = tempfile::tempdir().unwrap();
         let home = root.path();
-        let old = if cfg!(target_os = "macos") { home.join("Library/Application Support/polterware") } else { home.join(".local/share/polterware") };
+        let old = if cfg!(target_os = "macos") {
+            home.join("Library/Application Support/polterware")
+        } else {
+            home.join(".local/share/polterware")
+        };
         fs::create_dir_all(&old).unwrap();
         fs::write(old.join("marker"), b"safe").unwrap();
         let result = user_data_dir_in(home);
@@ -101,7 +127,8 @@ mod data_dir_tests {
     #[test]
     fn new_directory_wins_without_touching_old() {
         let (_root, old, new) = paths();
-        fs::create_dir(&old).unwrap(); fs::write(old.join("marker"), b"old").unwrap();
+        fs::create_dir(&old).unwrap();
+        fs::write(old.join("marker"), b"old").unwrap();
         fs::create_dir(&new).unwrap();
         assert_eq!(migrate_data_dir(&old, &new), new);
         assert_eq!(fs::read(old.join("marker")).unwrap(), b"old");

@@ -534,8 +534,8 @@ fn component_cards(source: &str, entities: &[StoreEntity]) -> HashMap<String, Co
             continue;
         };
         let metadata = &line[open + 1..close];
-        let Some(raw_kind) =
-            field(metadata, "kind").filter(|kind| component_of(kind).is_some() || structure_kind(kind))
+        let Some(raw_kind) = field(metadata, "kind")
+            .filter(|kind| component_of(kind).is_some() || structure_kind(kind))
         else {
             continue;
         };
@@ -574,24 +574,22 @@ fn component_cards(source: &str, entities: &[StoreEntity]) -> HashMap<String, Co
             .as_ref()
             .and_then(|facts| facts.kind.clone())
             .unwrap_or_else(|| raw_kind.clone());
-        let technology = linked
-            .and_then(|facts| facts.tech)
-            .or_else(|| {
-                field(metadata, "technology")
-                    .or_else(|| field(metadata, "tech"))
-                    .or_else(|| {
-                        field(metadata, "props")
-                            .and_then(|props| serde_json::from_str::<serde_json::Value>(&props).ok())
-                            .and_then(|props| {
-                                props
-                                    .get("technology")
-                                    .or_else(|| props.get("tech"))?
-                                    .as_str()
-                                    .map(str::to_string)
-                            })
-                    })
-                    .filter(|technology| !technology.is_empty())
-            });
+        let technology = linked.and_then(|facts| facts.tech).or_else(|| {
+            field(metadata, "technology")
+                .or_else(|| field(metadata, "tech"))
+                .or_else(|| {
+                    field(metadata, "props")
+                        .and_then(|props| serde_json::from_str::<serde_json::Value>(&props).ok())
+                        .and_then(|props| {
+                            props
+                                .get("technology")
+                                .or_else(|| props.get("tech"))?
+                                .as_str()
+                                .map(str::to_string)
+                        })
+                })
+                .filter(|technology| !technology.is_empty())
+        });
         let type_label = component_of(&kind)
             .map(|item| item.label.to_string())
             .unwrap_or_else(|| kind_label(&raw_kind));
@@ -673,7 +671,8 @@ fn resize_component_nodes(
             + f64::from(inset.left)
             + f64::from(inset.right))
         .max(current.width);
-        let height = (min_height + f64::from(inset.top) + f64::from(inset.bottom)).max(current.height);
+        let height =
+            (min_height + f64::from(inset.top) + f64::from(inset.bottom)).max(current.height);
         if width > current.width || height > current.height {
             resize_node(items, id, Some(width), Some(height));
             // The resize grows about the center; the box keeps its top-left, where a pin put it.
@@ -2325,8 +2324,8 @@ mod tests {
             component_kind: "service".into(),
             tech: "Rust".into(),
         }];
-        let rendered = render(source, "{}", &entities, &FallbackMeasure, &test_palette())
-            .expect("a scene");
+        let rendered =
+            render(source, "{}", &entities, &FallbackMeasure, &test_palette()).expect("a scene");
         assert!(rendered.cards.contains("n1"));
         assert!(rendered.cards.contains("n2"));
         let n2 = find_node_group(&rendered.scene.items, "n2").expect("linked component");

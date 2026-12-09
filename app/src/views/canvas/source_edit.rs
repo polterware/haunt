@@ -17,9 +17,7 @@ use polterware_ui::canvas::Viewport;
 use polterware_ui::theme::Theme;
 use serde_json::{Map, Value, json};
 
-use crate::canvas::document::{
-    COLOR_TAGS, Doc, Edge, Node, Props, read_style, write_style,
-};
+use crate::canvas::document::{COLOR_TAGS, Doc, Edge, Node, Props, read_style, write_style};
 use crate::contracts::CanvasRef;
 
 use super::mermaid::{blocks, css, node_ids, viewport};

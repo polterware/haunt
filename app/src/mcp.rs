@@ -96,9 +96,7 @@ fn launch(db: &Path) -> Launch {
                 "mcp".into(),
             ],
             cwd: Some(repository_root()),
-            display: format!(
-                "cargo run -q -p haunt-core --bin polterware -- -db {quoted} mcp"
-            ),
+            display: format!("cargo run -q -p haunt-core --bin polterware -- -db {quoted} mcp"),
         },
     }
 }

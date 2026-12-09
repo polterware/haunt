@@ -990,16 +990,7 @@ impl InboxView {
                 .gap(px(6.0));
             for (index, action) in item.actions.iter().enumerate() {
                 footer = footer.child(Self::action_morph(
-                    view,
-                    answer,
-                    picked,
-                    item,
-                    action,
-                    index,
-                    count,
-                    confirm,
-                    pending,
-                    cx,
+                    view, answer, picked, item, action, index, count, confirm, pending, cx,
                 ));
             }
             panel = panel.footer(footer);
@@ -1105,8 +1096,7 @@ impl InboxView {
                     cx,
                 ));
                 if item.kind == "conflict" {
-                    answer
-                        .update(cx, |input, _| input.set_placeholder("Another answer"));
+                    answer.update(cx, |input, _| input.set_placeholder("Another answer"));
                     // `mt-2` on the 13px root.
                     body = body.child(div().mt(px(tw(2.0))).child(answer.clone()));
                 }

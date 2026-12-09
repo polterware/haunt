@@ -58,8 +58,15 @@ impl CliHarness {
     }
 
     fn run(&self, stdin: &str, args: &[&str]) -> CommandResult {
-        let mut child = self
-            .command(args)
+        self.run_with_env(stdin, args, &[])
+    }
+
+    fn run_with_env(&self, stdin: &str, args: &[&str], env: &[(&str, &str)]) -> CommandResult {
+        let mut command = self.command(args);
+        for (name, value) in env {
+            command.env(name, value);
+        }
+        let mut child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -100,7 +107,11 @@ impl CliHarness {
     }
 
     fn must_run(&self, stdin: &str, args: &[&str]) -> String {
-        let result = self.run(stdin, args);
+        self.must_run_with_env(stdin, args, &[])
+    }
+
+    fn must_run_with_env(&self, stdin: &str, args: &[&str], env: &[(&str, &str)]) -> String {
+        let result = self.run_with_env(stdin, args, env);
         assert!(
             result.status.success(),
             "polterware {args:?}: {}\n{}",
@@ -187,6 +198,75 @@ fn test_binary_init_apply_query_round_trip() {
     }
     let status = harness.must_run("", &["status", "--project", "proj-e2e"]);
     assert!(!status.is_empty(), "status printed nothing");
+}
+
+#[test]
+fn a_delegated_write_joins_the_agent_run_named_in_the_environment() {
+    let harness = CliHarness::new();
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path().to_str().unwrap();
+    harness.must_run(
+        "",
+        &["init", "--id", "proj-run", "--name", "Run", "--path", root],
+    );
+    // The CLI attaches to the core it started; the environment must reach a
+    // core started for this write, so no core runs yet.
+    let _ = coreclient::stop(&harness.db);
+
+    let opened = {
+        let store = haunt_core::providers::sqlite::Store::new(&harness.db).expect("store");
+        let run =
+            haunt_core::domains::agentrun::start("proj-run", "Delegated write", "dispatch", None)
+                .expect("agent run");
+        store.create_agent_run(run.clone()).expect("create run");
+        run.id
+    };
+
+    harness.must_run_with_env(
+        E2E_ROADMAP,
+        &["apply", "-", "--project", "proj-run"],
+        &[("HAUNT_AGENT_RUN_ID", &opened)],
+    );
+
+    let stamped: i64 = {
+        let store = haunt_core::providers::sqlite::Store::new(&harness.db).expect("store");
+        store
+            .db
+            .query_row(
+                "SELECT COUNT(*) FROM change_ops WHERE agent_run_id = ?1",
+                [&opened],
+                |row| row.get(0),
+            )
+            .expect("count")
+    };
+    assert!(stamped > 0, "the CLI write joins the AgentRun: {stamped}");
+
+    // An id that names no open run falls back to the write's own run.
+    let _ = coreclient::stop(&harness.db);
+    harness.must_run_with_env(
+        "---\npolter: 1\nsummary: Plan the other build\nrationale: An unknown run id is ignored\n---\n\n## other-build: Other build\nstage: plan\n\n- [ ] T2 Do it\n",
+        &["apply", "-", "--project", "proj-run"],
+        &[("HAUNT_AGENT_RUN_ID", "run-that-does-not-exist")],
+    );
+    let store = haunt_core::providers::sqlite::Store::new(&harness.db).expect("store");
+    let ignored: i64 = store
+        .db
+        .query_row(
+            "SELECT COUNT(*) FROM change_ops WHERE agent_run_id = 'run-that-does-not-exist'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("count");
+    assert_eq!(ignored, 0, "an unknown run id is ignored");
+    let landed: i64 = store
+        .db
+        .query_row(
+            "SELECT COUNT(*) FROM agent_run_steps WHERE kind = 'change' AND summary = 'Plan the other build'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("count");
+    assert!(landed > 0, "the second write still lands under its own run");
 }
 
 #[test]

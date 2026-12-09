@@ -29,6 +29,12 @@ impl SessionRuns {
         project_id: &str,
         task: &str,
     ) -> sqlite::Result<String> {
+        // A delegated agent names its AgentRun in the environment: its session
+        // writes join that run instead of opening one of their own.
+        let ambient = super::audited::ambient_agent_run_id(store, project_id);
+        if !ambient.is_empty() {
+            return Ok(ambient);
+        }
         if let Some(id) = self.runs.get(project_id)
             && let Ok(run) = store.get_agent_run(id)
             && agentrun::can_append(&run).is_ok()

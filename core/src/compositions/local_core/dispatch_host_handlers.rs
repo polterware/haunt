@@ -175,6 +175,9 @@ pub fn start_host_agent_run(
     )
     .map_err(|err| invalid(err.to_string()))?;
     run.card_slug = request.message.card_slug.trim().to_string();
+    run.conversation_id = request.message.conversation_id.trim().to_string();
+    run.conversation_title = request.message.conversation_title.trim().to_string();
+    run.dispatch_run_id = request.message.dispatch_run_id.trim().to_string();
     let id = run.id.clone();
     core.store().create_agent_run(run).map_err(internal)?;
     Ok(local_v1::StartHostAgentRunResponse { agent_run_id: id })
@@ -193,6 +196,20 @@ pub fn complete_host_agent_run(
         .map_err(|_| ConnectError::not_found("unknown agent run"))?;
     if run.status != agentrun::STATUS_OPEN {
         return Ok(local_v1::CompleteHostAgentRunResponse {});
+    }
+    // Complete repeats the conversation start may not have known; it fills
+    // only what is still empty.
+    let conversation_id = request.message.conversation_id.trim();
+    if !conversation_id.is_empty() {
+        conversation_id.clone_into(&mut run.conversation_id);
+    }
+    let conversation_title = request.message.conversation_title.trim();
+    if !conversation_title.is_empty() {
+        conversation_title.clone_into(&mut run.conversation_title);
+    }
+    let dispatch_run_id = request.message.dispatch_run_id.trim();
+    if !dispatch_run_id.is_empty() {
+        dispatch_run_id.clone_into(&mut run.dispatch_run_id);
     }
     let now = time::OffsetDateTime::now_utc();
     let outcome = host_run_outcome(&request.message);
@@ -494,7 +511,7 @@ mod tests {
             &harness,
             "/polterware.local.v1.DispatchHostService/StartHostAgentRun",
             &format!(
-                "{{\"projectId\":{},\"task\":\"pay with cards\\nmore\",\"cardSlug\":\"checkout\"}}",
+                "{{\"projectId\":{},\"task\":\"pay with cards\\nmore\",\"cardSlug\":\"checkout\",\"conversationId\":\"chat-1\",\"conversationTitle\":\"Pay with cards\",\"dispatchRunId\":\"run-1\"}}",
                 serde_json::to_string(&project.id).unwrap()
             ),
         );
@@ -515,6 +532,9 @@ mod tests {
         assert_ne!(run.status, agentrun::STATUS_OPEN);
         assert_eq!(run.task, "pay with cards");
         assert_eq!(run.card_slug, "checkout");
+        assert_eq!(run.conversation_id, "chat-1");
+        assert_eq!(run.conversation_title, "Pay with cards");
+        assert_eq!(run.dispatch_run_id, "run-1");
         assert_eq!(run.outcome, None, "an empty request only closes the run");
         let card_id = harness
             .core
@@ -550,7 +570,7 @@ mod tests {
             &harness,
             "/polterware.local.v1.DispatchHostService/CompleteHostAgentRun",
             &format!(
-                "{{\"agentRunId\":{},\"dispatchRunId\":\"d1\",\"status\":\"COMPLETED\",\"agent\":\"codex\",\"model\":\"gpt-5\",\"branch\":\"dispatch/d1\",\"filesChanged\":\"3\",\"insertions\":\"40\",\"deletions\":\"2\",\"costUsd\":0.25,\"runMs\":\"83000\",\"summary\":\"Added the Pay flow.\\nTests pass.\"}}",
+                "{{\"agentRunId\":{},\"dispatchRunId\":\"d1\",\"status\":\"COMPLETED\",\"agent\":\"codex\",\"model\":\"gpt-5\",\"branch\":\"dispatch/d1\",\"filesChanged\":\"3\",\"insertions\":\"40\",\"deletions\":\"2\",\"costUsd\":0.25,\"runMs\":\"83000\",\"summary\":\"Added the Pay flow.\\nTests pass.\",\"conversationId\":\"chat-2\",\"conversationTitle\":\"Pay with cards, again\"}}",
                 serde_json::to_string(&started.agent_run_id).unwrap()
             ),
         );
@@ -560,6 +580,15 @@ mod tests {
             .get_agent_run(&started.agent_run_id)
             .expect("agent run");
         assert_eq!(run.status, agentrun::STATUS_COMPLETED);
+        assert_eq!(
+            (
+                run.conversation_id.as_str(),
+                run.conversation_title.as_str()
+            ),
+            ("chat-2", "Pay with cards, again"),
+            "complete fills what start did not know"
+        );
+        assert_eq!(run.dispatch_run_id, "d1");
         let outcome = run.outcome.expect("the outcome is stored");
         assert_eq!(outcome.agent, "codex");
         assert_eq!(outcome.model, "gpt-5");

@@ -102,6 +102,12 @@ pub struct Run {
     pub completed_at: Option<OffsetDateTime>,
     /// The Work card a delegated run works on, empty for any other run.
     pub card_slug: String,
+    /// The Dispatch conversation that started a delegation, and the title it
+    /// shows; empty for any other run.
+    pub conversation_id: String,
+    pub conversation_title: String,
+    /// The Dispatch run a delegation belongs to; empty for any other run.
+    pub dispatch_run_id: String,
     /// What Dispatch reported when the delegation ended.
     pub outcome: Option<Outcome>,
 }
@@ -118,6 +124,9 @@ impl Default for Run {
             created_at: OffsetDateTime::UNIX_EPOCH,
             completed_at: None,
             card_slug: String::new(),
+            conversation_id: String::new(),
+            conversation_title: String::new(),
+            dispatch_run_id: String::new(),
             outcome: None,
         }
     }
@@ -279,6 +288,9 @@ pub fn start_with_actor(
         created_at: utc_or_now(now),
         completed_at: None,
         card_slug: String::new(),
+        conversation_id: String::new(),
+        conversation_title: String::new(),
+        dispatch_run_id: String::new(),
         outcome: None,
     })
 }

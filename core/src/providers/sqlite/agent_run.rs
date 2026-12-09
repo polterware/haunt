@@ -32,8 +32,8 @@ impl super::Store {
         }
         let completed = run.completed_at.map(format_rfc3339);
         self.db.execute(
-            r#"INSERT INTO agent_runs(id,project_id,task,agent_label,actor_kind,status,created_at,completed_at,card_slug,outcome_json)
-		 VALUES(?,?,?,?,?,?,?,?,?,?)"#,
+            r#"INSERT INTO agent_runs(id,project_id,task,agent_label,actor_kind,status,created_at,completed_at,card_slug,outcome_json,conversation_id,conversation_title,dispatch_run_id)
+		 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)"#,
             params![
                 &run.id,
                 &run.project_id,
@@ -45,6 +45,9 @@ impl super::Store {
                 completed,
                 &run.card_slug,
                 outcome_json(&run),
+                &run.conversation_id,
+                &run.conversation_title,
+                &run.dispatch_run_id,
             ],
         )?;
         Ok(())
@@ -52,7 +55,7 @@ impl super::Store {
 
     pub fn get_agent_run(&self, id: &str) -> Result<agentrun::Run> {
         let found = self.db.query_row(
-            r#"SELECT id,project_id,task,agent_label,actor_kind,status,created_at,completed_at,card_slug,outcome_json
+            r#"SELECT id,project_id,task,agent_label,actor_kind,status,created_at,completed_at,card_slug,outcome_json,conversation_id,conversation_title,dispatch_run_id
 		 FROM agent_runs WHERE id=?"#,
             params![id],
             scan_run,
@@ -67,7 +70,7 @@ impl super::Store {
     pub fn update_agent_run(&self, run: agentrun::Run) -> Result<()> {
         let completed = run.completed_at.map(format_rfc3339);
         let updated = self.db.execute(
-            r#"UPDATE agent_runs SET task=?, agent_label=?, actor_kind=?, status=?, completed_at=?, card_slug=?, outcome_json=? WHERE id=?"#,
+            r#"UPDATE agent_runs SET task=?, agent_label=?, actor_kind=?, status=?, completed_at=?, card_slug=?, outcome_json=?, conversation_id=?, conversation_title=?, dispatch_run_id=? WHERE id=?"#,
             params![
                 &run.task,
                 &run.agent_label,
@@ -76,6 +79,9 @@ impl super::Store {
                 completed,
                 &run.card_slug,
                 outcome_json(&run),
+                &run.conversation_id,
+                &run.conversation_title,
+                &run.dispatch_run_id,
                 &run.id,
             ],
         )?;
@@ -139,7 +145,7 @@ impl super::Store {
     pub fn list_agent_runs(&self, project_id: &str, limit: i64) -> Result<Vec<agentrun::Run>> {
         let limit = if limit <= 0 || limit > 200 { 50 } else { limit };
         let mut stmt = self.db.prepare(
-            r#"SELECT id,project_id,task,agent_label,actor_kind,status,created_at,completed_at,card_slug,outcome_json
+            r#"SELECT id,project_id,task,agent_label,actor_kind,status,created_at,completed_at,card_slug,outcome_json,conversation_id,conversation_title,dispatch_run_id
 		 FROM agent_runs WHERE project_id=? ORDER BY created_at DESC LIMIT ?"#,
         )?;
         let mut rows = stmt.query(params![project_id, limit])?;
@@ -290,8 +296,9 @@ fn outcome_json(run: &agentrun::Run) -> String {
 }
 
 /// Reads a run row in `SELECT id,project_id,task,agent_label,actor_kind,status,
-/// created_at,completed_at,card_slug,outcome_json` order, defaulting an empty
-/// actor kind to agent.
+/// created_at,completed_at,card_slug,outcome_json,conversation_id,
+/// conversation_title,dispatch_run_id` order, defaulting an empty actor kind
+/// to agent.
 fn scan_run(row: &Row<'_>) -> rusqlite::Result<agentrun::Run> {
     let created: String = row.get(6)?;
     let completed: Option<String> = row.get(7)?;
@@ -310,6 +317,9 @@ fn scan_run(row: &Row<'_>) -> rusqlite::Result<agentrun::Run> {
         completed_at: parse_optional_rfc3339(&completed.unwrap_or_default()),
         card_slug: row.get(8)?,
         outcome: serde_json::from_str::<agentrun::Outcome>(&row.get::<_, String>(9)?).ok(),
+        conversation_id: row.get(10)?,
+        conversation_title: row.get(11)?,
+        dispatch_run_id: row.get(12)?,
     })
 }
 

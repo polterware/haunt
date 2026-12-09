@@ -148,7 +148,7 @@ impl AppView {
             return false;
         }
         let app = self.state.read(cx);
-        let in_project = matches!(app.route(), Route::Project { .. });
+        let in_project = app.project_id().is_some();
         if shortcuts::matches("shell.show_shortcuts", keys, overrides) {
             let open = app.settings_tab() == Some(SettingsTab::Shortcuts);
             self.state.update(cx, |state, cx| {
@@ -291,7 +291,7 @@ impl AppView {
                     Section::Canvas => None,
                 },
                 Route::Projects => Some(self.projects.read(cx).filters().clone()),
-                Route::Agents => None,
+                Route::Agents { .. } => None,
             };
             if let Some(filters) = filters
                 && filters.update(cx, |filters, cx| filters.open_from_shortcut(cx))
@@ -530,7 +530,7 @@ impl AppView {
     fn page(&self, cx: &mut Context<Self>) -> AnyElement {
         match self.state.read(cx).route() {
             Route::Projects => self.projects.clone().into_any_element(),
-            Route::Agents => self.agents.clone().into_any_element(),
+            Route::Agents { .. } => self.agents.clone().into_any_element(),
             Route::Project { section, .. } => match section {
                 Section::Inbox => self.inbox.clone().into_any_element(),
                 Section::Activity => self.activity.clone().into_any_element(),
@@ -558,7 +558,7 @@ impl Render for AppView {
         let app = self.state.read(cx);
         let toasts = app.toasts().to_vec();
         let toast_actions = app.toast_actions.clone();
-        let in_project = matches!(app.route(), Route::Project { .. });
+        let in_project = app.project_id().is_some();
         let commander_open = app.commander_open();
         let new_project_open = app.new_project_open();
         // Reduce transparency: the app background in place of the frosted glass.

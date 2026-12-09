@@ -25,6 +25,8 @@ const START_TIMEOUT: Duration = Duration::from_secs(15);
 pub enum CoreError {
     /// No live core owns the database.
     NotRunning,
+    /// The core is running but did not answer before the call's deadline.
+    TimedOut,
     Rpc(String),
 }
 
@@ -32,6 +34,7 @@ impl std::fmt::Display for CoreError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             CoreError::NotRunning => f.write_str("the local core is not running"),
+            CoreError::TimedOut => f.write_str("the local core did not answer in time"),
             CoreError::Rpc(message) => f.write_str(message),
         }
     }
@@ -366,7 +369,7 @@ impl Core {
                     .map_err(|error| CoreError::Rpc(format!("{route}: {error}")))
             }
             Err(ureq::Error::Status(status, response)) => Err(status_error(status, response)),
-            Err(ureq::Error::Transport(_)) => Err(CoreError::NotRunning),
+            Err(ureq::Error::Transport(error)) => Err(transport_error(&error)),
         }
     }
 
@@ -394,9 +397,27 @@ impl Core {
                 message: PhantomData,
             }),
             Err(ureq::Error::Status(status, response)) => Err(status_error(status, response)),
-            Err(ureq::Error::Transport(_)) => Err(CoreError::NotRunning),
+            Err(ureq::Error::Transport(error)) => Err(transport_error(&error)),
         }
     }
+}
+
+/// A transport failure is a timeout when its source chain holds a timed-out
+/// read; every other transport failure means the core is not there.
+fn transport_error(error: &ureq::Transport) -> CoreError {
+    let mut source = std::error::Error::source(error);
+    while let Some(cause) = source {
+        if let Some(io) = cause.downcast_ref::<std::io::Error>()
+            && matches!(
+                io.kind(),
+                std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
+            )
+        {
+            return CoreError::TimedOut;
+        }
+        source = std::error::Error::source(cause);
+    }
+    CoreError::NotRunning
 }
 
 fn status_error(status: u16, response: ureq::Response) -> CoreError {
@@ -627,6 +648,33 @@ mod tests {
     fn a_missing_core_file_is_not_running() {
         let dir = std::env::temp_dir().join(format!("pw-gpui-{}", std::process::id()));
         assert_eq!(discover(&dir.join("local.db")), Err(CoreError::NotRunning));
+    }
+
+    #[test]
+    fn a_core_that_does_not_answer_times_out() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("listener");
+        let endpoint = format!("http://{}", listener.local_addr().expect("addr"));
+        // Accept the call and never answer it.
+        let _held = std::thread::spawn(move || {
+            let _connection = listener.accept();
+            std::thread::sleep(Duration::from_secs(2));
+        });
+        let core = Core {
+            endpoint,
+            token: "t".into(),
+        };
+        let started = Instant::now();
+        let result: Result<serde_json::Value, _> = core.unary_within(
+            "polterware.local.v1.AgentRunService/GetAgentSetup",
+            &WatchChangesRequest::default(),
+            Duration::from_millis(150),
+        );
+        assert_eq!(result, Err(CoreError::TimedOut));
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "the call must stop at its deadline: {:?}",
+            started.elapsed()
+        );
     }
 
     #[cfg(unix)]

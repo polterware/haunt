@@ -143,7 +143,9 @@ pub struct Knowledge {
 pub enum Route {
     /// The Projects screen, reached through Home.
     Projects,
-    Agents,
+    /// The Agents page. It keeps the open project, when there is one, so only
+    /// the content panel changes and the sidebar stays.
+    Agents { project: Option<String> },
     Project {
         id: String,
         section: Section,
@@ -464,10 +466,11 @@ impl AppState {
         }
     }
 
-    fn project_id(&self) -> Option<&str> {
+    pub fn project_id(&self) -> Option<&str> {
         match &self.route {
             Route::Project { id, .. } => Some(id),
-            Route::Projects | Route::Agents => None,
+            Route::Agents { project } => project.as_deref(),
+            Route::Projects => None,
         }
     }
 
@@ -528,6 +531,9 @@ impl AppState {
                 if first && self.auto_start_wanted() {
                     self.start_core(cx);
                 }
+            }
+            Err(CoreError::TimedOut) => {
+                self.core = CoreState::Failed(CoreError::TimedOut.to_string());
             }
             Err(CoreError::Rpc(message)) => self.core = CoreState::Failed(message),
         }
@@ -650,7 +656,7 @@ impl AppState {
             self.load_canvases(cx);
         }
         self.reload_settings(cx);
-        if matches!(self.route, Route::Agents) {
+        if matches!(self.route, Route::Agents { .. }) {
             self.load_agent_setup(cx);
         }
     }
@@ -1624,7 +1630,8 @@ impl AppState {
     fn enter(&mut self, route: Route, cx: &mut Context<Self>) {
         let project = |route: &Route| match route {
             Route::Project { id, .. } => Some(id.clone()),
-            _ => None,
+            Route::Agents { project } => project.clone(),
+            Route::Projects => None,
         };
         if project(&route) != project(&self.route) {
             self.inbox = Load::Idle;
@@ -1652,7 +1659,7 @@ impl AppState {
         let was_canvas = self.section() == Some(Section::Canvas);
         self.route = route;
         self.commander_open = false;
-        if matches!(self.route, Route::Agents) {
+        if matches!(self.route, Route::Agents { .. }) {
             self.load_agent_setup(cx);
         }
         if matches!(self.route, Route::Project { .. }) {
@@ -1710,7 +1717,10 @@ impl AppState {
     }
 
     pub fn go_agents(&mut self, cx: &mut Context<Self>) {
-        self.navigate(Route::Agents, cx);
+        // Agents only swaps the content panel: inside a project the sidebar and
+        // its data stay, and from Projects it opens without one.
+        let project = self.project_id().map(str::to_string);
+        self.navigate(Route::Agents { project }, cx);
     }
 
     pub fn go_home(&mut self, cx: &mut Context<Self>) {

@@ -4,6 +4,7 @@
 //! the `claude` CLI, never by editing Claude Code's files) and the skill file
 //! for Codex and other agents. The plugin version is the binary's.
 
+mod cache;
 mod claude;
 mod codex;
 mod command;
@@ -26,6 +27,7 @@ pub use knowledge::{
 };
 pub use mcp::{
     MCP_SERVER_NAME, McpClient, McpStatus, configure_mcp, find_mcp_client, mcp_args, mcp_clients,
+    probe_mcp_states, status_cached,
 };
 pub use plugin::{
     MARKETPLACE_NAME, PLUGIN_ID, PLUGIN_NAME, embedded_version, marketplace_dir, skill_file,
@@ -46,6 +48,12 @@ pub use setup::{
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("{0}")]
 pub struct Error(pub String);
+
+/// Forgets the cached setup probes: a setup action changed the machine.
+pub fn forget_probes() {
+    claude::forget_doctor();
+    mcp::forget_statuses();
+}
 
 pub(crate) type Result<T> = std::result::Result<T, Error>;
 

@@ -46,6 +46,7 @@ impl Harness {
         let store = Store::new(dir.path().join("core.db")).expect("open store");
         let core = Core::new(store, TEST_TOKEN);
         core.set_build("test-build");
+        core.set_db_dir(&dir.path().to_string_lossy());
         let (listener, endpoint) = listen("127.0.0.1:0").expect("bind a loopback port");
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)

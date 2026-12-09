@@ -56,7 +56,9 @@ struct CoreFile {
 /// The database every Polterware client shares: `POLTERWARE_DB`, else
 /// `~/Library/Application Support/polterware/local.db`, the Desktop's.
 pub fn database_path() -> PathBuf {
-    if let Some(path) = haunt_core::platform::env::var_os("POLTERWARE_DB").filter(|path| !path.is_empty()) {
+    if let Some(path) =
+        haunt_core::platform::env::var_os("POLTERWARE_DB").filter(|path| !path.is_empty())
+    {
         return PathBuf::from(path);
     }
     haunt_core::platform::user_data_dir().join("local.db")
@@ -145,8 +147,12 @@ fn cli_candidates(
     candidates.push(PathBuf::from(
         "/Applications/Polterware.app/Contents/Resources/haunt",
     ));
-    candidates.push(PathBuf::from("/Applications/Haunt.app/Contents/Resources/polterware"));
-    candidates.push(PathBuf::from("/Applications/Polterware.app/Contents/Resources/polterware"));
+    candidates.push(PathBuf::from(
+        "/Applications/Haunt.app/Contents/Resources/polterware",
+    ));
+    candidates.push(PathBuf::from(
+        "/Applications/Polterware.app/Contents/Resources/polterware",
+    ));
     candidates.push(Path::new(env!("CARGO_MANIFEST_DIR")).join("../dist/haunt"));
     candidates.push(Path::new(env!("CARGO_MANIFEST_DIR")).join("../dist/polterware"));
     candidates

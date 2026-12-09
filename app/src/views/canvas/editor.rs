@@ -1669,10 +1669,7 @@ impl CanvasEditor {
                         .nodes
                         .iter()
                         .filter(|node| {
-                            let mermaid = self
-                                .canvas_to_mermaid
-                                .get(&node.id)
-                                .unwrap_or(&node.id);
+                            let mermaid = self.canvas_to_mermaid.get(&node.id).unwrap_or(&node.id);
                             self.card_ids.contains(mermaid)
                         })
                         .map(|node| {
@@ -1719,13 +1716,7 @@ impl CanvasEditor {
                     .relative()
                     .size_full()
                     .child(self.view.clone())
-                    .child(
-                        div()
-                            .absolute()
-                            .inset_0()
-                            .overflow_hidden()
-                            .children(cards),
-                    )
+                    .child(div().absolute().inset_0().overflow_hidden().children(cards))
                     .child(probe)
                     .into_any_element()
             }

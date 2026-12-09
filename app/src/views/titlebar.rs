@@ -4,7 +4,8 @@
 //! steps: the project, whose crumb opens Switch project (`ProjectSwitcherPopover`: a search,
 //! each project on its folder tile with a check on the open one, and New project), and where
 //! you are in it; drag space;
-//! and Commander at the end. The empty bar drags the window.
+//! and Agents, then Commander at the end, as ghost icon buttons. Agents is lit while that
+//! route is open. The empty bar drags the window.
 
 use std::rc::Rc;
 use std::time::Duration;
@@ -100,6 +101,7 @@ pub fn titlebar(
         .child(forward)
         .child(home);
 
+    let agents_open = matches!(app.route(), Route::Agents);
     let route = app.route().clone();
     let project_name: SharedString = app
         .project()
@@ -267,6 +269,19 @@ pub fn titlebar(
             });
         });
 
+    let agents_state = state.clone();
+    let agents = Button::new("titlebar-agents", ButtonKind::Ghost)
+        .size(ButtonSize::Icon)
+        .icon(Icon::Bot)
+        .tooltip("Agents")
+        .selected(agents_open)
+        .on_click(move |_, cx| {
+            agents_state.update(cx, |state, cx| {
+                state.go_agents(cx);
+                cx.notify();
+            });
+        });
+
     div()
         .id("titlebar")
         .h(px(theme.titlebar_height))
@@ -286,6 +301,7 @@ pub fn titlebar(
                 .flex()
                 .items_center()
                 .gap(px(tw(1.0)))
+                .child(agents)
                 .child(commander),
         )
 }

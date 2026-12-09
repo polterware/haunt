@@ -196,7 +196,15 @@ fn test_binary_hook_honors_the_agents_own_switch() {
     let root = root.path().to_str().unwrap();
     harness.must_run(
         "",
-        &["init", "--id", "proj-hook", "--name", "Hook", "--path", root],
+        &[
+            "init",
+            "--id",
+            "proj-hook",
+            "--name",
+            "Hook",
+            "--path",
+            root,
+        ],
     );
     let input = json!({"cwd": root, "session_id": "s1"}).to_string();
     let stop = |args: &[&str]| harness.must_run(&input, args);

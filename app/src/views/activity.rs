@@ -905,21 +905,16 @@ impl Render for ActivityView {
                     .strip_prefix(DISPATCH_ROW)
                     .and_then(|id| events.iter().find(|event| event.id == id));
                 match event {
-                    Some(event) => ActivityView::dispatch_detail(&state, &width, event, cx)
+                    Some(event) => {
+                        ActivityView::dispatch_detail(&state, &width, event, cx).into_any_element()
+                    }
+                    None => ActivityView::detail(&state, &width, &change, run.as_ref(), window, cx)
                         .into_any_element(),
-                    None => ActivityView::detail(
-                        &state,
-                        &width,
-                        &change,
-                        run.as_ref(),
-                        window,
-                        cx,
-                    )
-                    .into_any_element(),
                 }
             }) as DetailPanelBody
         });
-        self.detail.update(cx, |presence, _| presence.set(detail_body));
+        self.detail
+            .update(cx, |presence, _| presence.set(detail_body));
         let reserves = self.detail.read(cx).is_present();
         let detail = self
             .detail

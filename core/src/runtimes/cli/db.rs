@@ -8,10 +8,16 @@ use std::path::Path;
 /// The database shared with the Desktop: `<user config dir>/polterware/local.db`
 /// (the Desktop's app data directory on macOS, Linux, and Windows).
 pub fn default_db() -> String {
-    resolve_db_path(crate::platform::env::var_os("POLTERWARE_DB").filter(|p| !p.is_empty()), crate::platform::user_data_dir)
+    resolve_db_path(
+        crate::platform::env::var_os("POLTERWARE_DB").filter(|p| !p.is_empty()),
+        crate::platform::user_data_dir,
+    )
 }
 
-fn resolve_db_path(path: Option<std::ffi::OsString>, data_dir: impl FnOnce() -> std::path::PathBuf) -> String {
+fn resolve_db_path(
+    path: Option<std::ffi::OsString>,
+    data_dir: impl FnOnce() -> std::path::PathBuf,
+) -> String {
     path.map(|path| path.to_string_lossy().into_owned())
         .unwrap_or_else(|| data_dir().join("local.db").to_string_lossy().into_owned())
 }
@@ -99,7 +105,9 @@ mod tests {
 
     #[test]
     fn database_override_skips_user_data_resolution() {
-        let db = resolve_db_path(Some("/tmp/custom.db".into()), || panic!("must not migrate default data"));
+        let db = resolve_db_path(Some("/tmp/custom.db".into()), || {
+            panic!("must not migrate default data")
+        });
         assert_eq!(db, "/tmp/custom.db");
     }
 

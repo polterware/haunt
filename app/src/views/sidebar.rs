@@ -1,7 +1,7 @@
 //! The app sidebar (`sidebar.tsx`, `sidebar.css`): on every screen, with the project's groups
 //! (Now: Inbox with its open count, Activity; Project: Milestones, Canvas, Structure, Knowledge)
 //! 20px apart, each under a label that collapses it (a collapsed group keeps its open row), and
-//! only inside a project. Agents is the top-level route below them. Settings (the project's)
+//! only inside a project. Agents lives in the title bar. Settings (the project's)
 //! closes the Project group: it opens the settings dialog on General, and is lit while that
 //! dialog shows the project's settings. The footer pins App settings on every screen. The Inbox
 //! count is the danger badge while something blocks.
@@ -124,21 +124,7 @@ pub fn sidebar(state: &Entity<AppState>, cx: &App) -> impl IntoElement + use<> {
                         &Section::PROJECT,
                         true,
                     ))
-                })
-                .child(
-                    SidebarItem::new("sidebar-agents", "Agents")
-                        .icon(Icon::Bot)
-                        .active(matches!(app.route(), Route::Agents))
-                        .on_click({
-                            let state = state.clone();
-                            move |_, cx| {
-                                state.update(cx, |state, cx| {
-                                    state.go_agents(cx);
-                                    cx.notify();
-                                });
-                            }
-                        }),
-                ),
+                }),
         )
         .child(
             div().px(px(theme.space_2)).pb(px(theme.space_1)).child(

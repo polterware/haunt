@@ -1,13 +1,22 @@
 //! Installs the plugin through the `claude` CLI, never by editing Claude
 //! Code's files, and reports what that CLI says about it.
 
+use std::sync::LazyLock;
 use std::time::Duration;
 
+use super::cache::Expiring;
 use super::command::{self, Failure, look_path};
 use super::plugin::{
     MARKETPLACE_NAME, PLUGIN_ID, embedded_version, marketplace_dir, write_marketplace,
 };
 use super::{Error, Result};
+
+/// A probe never holds a report for long: the plugin state is read from a CLI.
+const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// The last plugin state read for each database, so a report does not run
+/// `claude plugin list` again while it stands.
+static DOCTOR: LazyLock<Expiring<Report>> = LazyLock::new(Expiring::new);
 
 /// What `claude plugin list` reports for the Polterware plugin.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -40,6 +49,16 @@ impl Report {
 
 /// Inspects the machine. It never changes anything.
 pub fn doctor(db_dir: &str) -> Report {
+    if let Some(report) = DOCTOR.get(db_dir) {
+        return report;
+    }
+    let report = probe(db_dir);
+    DOCTOR.put(db_dir.to_string(), report.clone());
+    report
+}
+
+/// Reads the machine now, bypassing the report cache.
+fn probe(db_dir: &str) -> Report {
     let mut report = Report {
         embedded_ver: embedded_version(),
         marketplace: marketplace_dir(db_dir).display().to_string(),
@@ -59,6 +78,11 @@ pub fn doctor(db_dir: &str) -> Report {
     report
 }
 
+/// Forgets the cached plugin state: a setup action changed the machine.
+pub(crate) fn forget_doctor() {
+    DOCTOR.clear();
+}
+
 #[derive(serde::Deserialize)]
 struct PluginEntry {
     #[serde(default)]
@@ -70,7 +94,7 @@ struct PluginEntry {
 }
 
 fn plugin_state() -> Result<PluginState> {
-    let out = run_claude(Duration::from_secs(20), &["plugin", "list", "--json"])?;
+    let out = run_claude(PROBE_TIMEOUT, &["plugin", "list", "--json"])?;
     let plugins: Option<Vec<PluginEntry>> = serde_json::from_str(&out)
         .map_err(|_| Error("claude plugin list: unreadable output".to_string()))?;
     for plugin in plugins.unwrap_or_default() {
@@ -88,6 +112,7 @@ fn plugin_state() -> Result<PluginState> {
 /// Writes the marketplace and installs, or updates, the plugin through the
 /// `claude` CLI.
 pub fn install_claude(db_dir: &str) -> Result<()> {
+    forget_doctor();
     if look_path("claude").is_none() {
         return Err(Error("claude is not installed or not on PATH".to_string()));
     }
@@ -124,6 +149,7 @@ pub fn install_claude(db_dir: &str) -> Result<()> {
 
 /// Removes the plugin and the local marketplace entry.
 pub fn uninstall_claude() -> Result<()> {
+    forget_doctor();
     if look_path("claude").is_none() {
         return Err(Error("claude is not installed or not on PATH".to_string()));
     }
@@ -144,6 +170,7 @@ pub fn uninstall_claude() -> Result<()> {
 
 /// Enables or disables the installed plugin.
 pub fn set_claude_enabled(enabled: bool) -> Result<()> {
+    forget_doctor();
     let verb = if enabled { "enable" } else { "disable" };
     run_claude(Duration::from_secs(30), &["plugin", verb, PLUGIN_ID]).map(|_| ())
 }
@@ -155,10 +182,7 @@ struct MarketplaceEntry {
 }
 
 fn marketplace_known() -> Result<bool> {
-    let out = run_claude(
-        Duration::from_secs(20),
-        &["plugin", "marketplace", "list", "--json"],
-    )?;
+    let out = run_claude(PROBE_TIMEOUT, &["plugin", "marketplace", "list", "--json"])?;
     let items: Option<Vec<MarketplaceEntry>> = serde_json::from_str(&out)
         .map_err(|_| Error("claude plugin marketplace list: unreadable output".to_string()))?;
     Ok(items

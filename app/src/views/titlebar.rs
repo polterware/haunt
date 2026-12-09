@@ -50,7 +50,7 @@ pub fn titlebar(
 ) -> impl IntoElement + use<> {
     let theme = *Theme::global(cx);
     let app = state.read(cx);
-    let in_project = matches!(app.route(), Route::Project { .. });
+    let in_project = app.project_id().is_some();
     let settings_open = app
         .settings_tab()
         .is_some_and(|tab| tab.scope() == SettingsScope::App);
@@ -105,7 +105,7 @@ pub fn titlebar(
         .child(forward)
         .child(home);
 
-    let agents_open = matches!(app.route(), Route::Agents);
+    let agents_open = matches!(app.route(), Route::Agents { .. });
     let route = app.route().clone();
     let project_name: SharedString = app
         .project()
@@ -115,7 +115,14 @@ pub fn titlebar(
     let mut trail: Vec<AnyElement> = Vec::new();
     match route {
         Route::Projects => trail.push(current_crumb("Projects", &theme)),
-        Route::Agents => trail.push(current_crumb("Agents", &theme)),
+        Route::Agents { project } => {
+            // Inside a project, Agents only replaced the content panel.
+            if project.is_some() {
+                trail.push(project_crumb(state, project_name, parts, window, cx));
+                trail.push(separator(&theme));
+            }
+            trail.push(current_crumb("Agents", &theme));
+        }
         Route::Project {
             section: Section::Knowledge,
             tab,

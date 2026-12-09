@@ -2,6 +2,7 @@
 //! applying setup actions (`link_cli`, `install_skill`, `remove_skill`,
 //! `install_plugin`, `remove_plugin`, `hook_on`, `hook_off`).
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -69,15 +70,25 @@ fn hook_switches(core: &Core, agent: &str) -> sqlite::Result<Vec<local_v1::HookS
         .collect())
 }
 
-fn mcp_state(agent: &str, binary: &str, db_dir: &str) -> String {
-    let Some(client) = agentsetup::find_mcp_client(agent) else {
-        return agentsetup::MCP_UNSUPPORTED.to_string();
-    };
-    let db = Path::new(db_dir).join("local.db");
-    match client.status(binary, &db.to_string_lossy()) {
-        Ok(status) => status.as_str().to_string(),
-        Err(_) => agentsetup::McpStatus::Unknown.as_str().to_string(),
+fn knowledge_mcp_state(
+    agent: &str,
+    present: bool,
+    fallback: String,
+    states: &HashMap<String, agentsetup::McpStatus>,
+) -> String {
+    if present {
+        return match states.get(agent) {
+            Some(status) => status.as_str().to_string(),
+            None if agentsetup::find_mcp_client(agent).is_some() => {
+                agentsetup::McpStatus::Unknown.as_str().to_string()
+            }
+            None => fallback,
+        };
     }
+    if agentsetup::find_mcp_client(agent).is_some() {
+        return agentsetup::McpStatus::NotInstalled.as_str().to_string();
+    }
+    fallback
 }
 
 fn session_hook(h: agentsetup::SessionHook) -> local_v1::SessionHook {
@@ -108,18 +119,24 @@ fn build_setup(core: &Core, project_id: &str) -> Result<local_v1::AgentSetup, Co
     let policy = policy(core).map_err(internal)?;
     let (home, binary) = setup_paths()?;
     let db_dir = core.db_dir();
+    let db_path = Path::new(&db_dir)
+        .join("local.db")
+        .to_string_lossy()
+        .into_owned();
+    let clients = agentsetup::mcp_clients();
+    let agents: Vec<&str> = clients.iter().map(|client| client.id).collect();
+    // Each client probe runs on its own thread, so one slow CLI never holds the
+    // report.
+    let mcp_states = agentsetup::probe_mcp_states(&agents, &binary, &db_path)
+        .into_iter()
+        .collect::<HashMap<String, agentsetup::McpStatus>>();
     let setup = agentsetup::read_setup(&home, &binary, Path::new(&db_dir));
     let levels = core.store().agent_levels().map_err(internal)?;
     let agent_knowledge = agentsetup::read_knowledge(&home, &setup, &policy)
         .into_iter()
         .map(|k| {
-            let mcp_state = if k.present {
-                mcp_state(&k.agent, &binary, &db_dir)
-            } else if agentsetup::find_mcp_client(&k.agent).is_some() {
-                agentsetup::McpStatus::NotInstalled.as_str().to_string()
-            } else {
-                k.mcp_state
-            };
+            let mcp_state =
+                knowledge_mcp_state(&k.agent, k.present, k.mcp_state.clone(), &mcp_states);
             let installed = k.switches.iter().any(|s| s.installed);
             let level =
                 effective_level(levels.get(&k.agent).map(String::as_str), installed).to_string();
@@ -211,7 +228,9 @@ pub fn get_agent_setup(
 }
 
 /// Links the CLI, installs or removes the skill or Claude Code plugin, or
-/// switches an agent's session hook, and returns the updated setup.
+/// switches an agent's session hook, and returns the updated setup. `refresh`
+/// changes nothing and only forgets the cached probes, for a client another
+/// process set up.
 pub fn apply_agent_setup(
     core: Arc<Core>,
     request: ConnectRequest<local_v1::ApplyAgentSetupRequest>,
@@ -220,6 +239,7 @@ pub fn apply_agent_setup(
     let db_dir = core.db_dir();
     let state_dir = Path::new(&db_dir);
     let m = &request.message;
+    agentsetup::forget_probes();
     let r = match m.action.as_str() {
         "link_cli" => agentsetup::link_cli(&home, &binary).map(|_| ()),
         "install_skill" => agentsetup::install_skill(&home, &m.agent).map(|_| ()),
@@ -229,6 +249,7 @@ pub fn apply_agent_setup(
         "hook_on" | "hook_off" => {
             agentsetup::set_hook(&home, &binary, state_dir, &m.agent, m.action == "hook_on")
         }
+        "refresh" => Ok(()),
         _ => return Err(invalid("unknown setup action")),
     };
     r.map_err(|e| invalid(e.to_string()))?;
@@ -261,6 +282,7 @@ pub fn set_agent_knowledge_switch(
     let (home, binary) = setup_paths()?;
     let db_dir = core.db_dir();
     let level = core.store().agent_levels().map_err(internal)?;
+    agentsetup::forget_probes();
     let enabled = m.enabled && level.get(&m.agent).is_none_or(|value| value != "off");
     agentsetup::apply_knowledge(
         &home,
@@ -294,6 +316,7 @@ pub fn set_agent_level(
     let db_dir = core.db_dir();
     let state_dir = Path::new(&db_dir);
     let on = m.level != "off";
+    agentsetup::forget_probes();
     let policy = policy(&core).map_err(internal)?;
     if m.agent == "claude" {
         let report = agentsetup::read_setup(&home, &binary, state_dir);
@@ -368,7 +391,7 @@ pub fn set_agent_level(
     if let Some(client) = agentsetup::find_mcp_client(&m.agent) {
         let db = state_dir.join("local.db");
         let db = db.to_string_lossy();
-        let status = client.status(&binary, &db).map_err(internal)?;
+        let status = agentsetup::status_cached(&client, &binary, &db).map_err(internal)?;
         if on && status != agentsetup::McpStatus::NotInstalled {
             agentsetup::configure_mcp(&client, &binary, &db).map_err(internal)?;
         } else if !on && status == agentsetup::McpStatus::Configured {
@@ -601,6 +624,90 @@ mod tests {
         for (agent, name) in [("nope", "stop"), ("codex", "nope"), ("codex", "session")] {
             assert!(set(agent, name, true).is_err(), "{agent} {name}");
         }
+    }
+
+    #[test]
+    fn a_setup_report_reuses_its_probes_until_a_change() {
+        let _lock = lock_env();
+        let home = tempfile::tempdir().expect("temp home");
+        let bin = tempfile::tempdir().expect("temp bin");
+        let binary = bin.path().join("polterware");
+        fs::write(&binary, "#!/bin/sh\nexit 0\n").expect("write binary");
+        fs::set_permissions(&binary, fs::Permissions::from_mode(0o755)).expect("chmod binary");
+        let log = bin.path().join("calls.log");
+        let claude = bin.path().join("claude");
+        fs::write(
+            &claude,
+            format!(
+                "#!/bin/sh\necho claude >> \"{}\"\ncase \"$1 $2 $3\" in\n  \"plugin list --json\") echo '[]' ;;\nesac\nexit 0\n",
+                log.display()
+            ),
+        )
+        .expect("write fake claude");
+        fs::set_permissions(&claude, fs::Permissions::from_mode(0o755)).expect("chmod claude");
+        let codex = bin.path().join("codex");
+        fs::write(
+            &codex,
+            format!("#!/bin/sh\necho codex >> \"{}\"\nexit 1\n", log.display()),
+        )
+        .expect("write fake codex");
+        fs::set_permissions(&codex, fs::Permissions::from_mode(0o755)).expect("chmod codex");
+        let _home_guard = EnvGuard::set("HOME", home.path());
+        let _path_guard = EnvGuard::set("PATH", bin.path());
+        let _bin_guard = EnvGuard::set("POLTERWARE_BIN", &binary);
+        let _claude_guard = EnvGuard::set("CLAUDE_CONFIG_DIR", "");
+        let _codex_guard = EnvGuard::set("CODEX_HOME", "");
+        let _xdg_guard = EnvGuard::set("XDG_CONFIG_HOME", "");
+        fs::create_dir_all(home.path().join(".codex")).expect("codex home");
+
+        let harness = Harness::start();
+        let calls = || {
+            fs::read_to_string(&log)
+                .map(|body| body.lines().count())
+                .unwrap_or(0)
+        };
+        get_agent_setup(
+            Arc::clone(&harness.core),
+            request(local_v1::GetAgentSetupRequest::default()),
+        )
+        .expect("get setup")
+        .setup
+        .expect("setup");
+        let first = calls();
+        let body = fs::read_to_string(&log).unwrap_or_default();
+        assert!(
+            body.lines().any(|line| line.starts_with("claude")),
+            "claude was not probed: {body:?}"
+        );
+        assert!(
+            body.lines().any(|line| line.starts_with("codex")),
+            "codex was not probed: {body:?}"
+        );
+        assert!(first >= 2, "the report probes the client CLIs: {body:?}");
+
+        get_agent_setup(
+            Arc::clone(&harness.core),
+            request(local_v1::GetAgentSetupRequest::default()),
+        )
+        .expect("get setup again")
+        .setup
+        .expect("setup");
+        assert_eq!(first, calls(), "a second report reused the cached probes");
+
+        apply_agent_setup(
+            Arc::clone(&harness.core),
+            request(local_v1::ApplyAgentSetupRequest {
+                action: "link_cli".to_string(),
+                ..Default::default()
+            }),
+        )
+        .expect("link cli")
+        .setup
+        .expect("setup");
+        assert!(
+            calls() > first,
+            "a setup action must forget the cached probes"
+        );
     }
 
     #[test]

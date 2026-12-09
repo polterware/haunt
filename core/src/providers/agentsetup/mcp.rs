@@ -3,12 +3,26 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 use std::time::Duration;
 
 use serde_json::{Map, Value};
 
+use super::cache::Expiring;
 use super::command::{Failure, home_dir, look_path, run};
 use super::{Error, Result};
+
+/// Long enough for a client CLI to answer, short enough that a stuck one never
+/// holds the setup report.
+const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// The last status read for each client, binary, and database.
+static STATUSES: LazyLock<Expiring<McpStatus>> = LazyLock::new(Expiring::new);
+
+/// Forgets the cached client statuses: a setup action changed the machine.
+pub(crate) fn forget_statuses() {
+    STATUSES.clear();
+}
 
 /// The entry each client keeps for Polterware.
 pub const MCP_SERVER_NAME: &str = "haunt";
@@ -83,9 +97,9 @@ pub fn mcp_clients() -> Vec<McpClient> {
         McpClient {
             id: "claude",
             name: "Claude Code",
-            status: Box::new(|core, db_path| {
-                cli_status("claude", &["mcp", "get", MCP_SERVER_NAME], core, db_path)
-            }),
+            // Read Claude Code's own config: its CLI can spend seconds starting
+            // network work just to answer `mcp get`.
+            status: Box::new(claude_status),
             add: Box::new(|core, db_path| {
                 let _ = run_client_cli(
                     "claude",
@@ -162,6 +176,12 @@ pub fn find_mcp_client(id: &str) -> Option<McpClient> {
 
 /// Installs or refreshes the polterware entry.
 pub fn configure_mcp(client: &McpClient, core: &str, db_path: &str) -> Result<()> {
+    let result = configure_entry(client, core, db_path);
+    forget_statuses();
+    result
+}
+
+fn configure_entry(client: &McpClient, core: &str, db_path: &str) -> Result<()> {
     let status = client.status(core, db_path)?;
     match status {
         McpStatus::NotInstalled => Err(Error(format!("{} is not installed", client.name))),
@@ -174,18 +194,140 @@ pub fn configure_mcp(client: &McpClient, core: &str, db_path: &str) -> Result<()
     }
 }
 
+/// The client's status, reused for a moment because probing runs a client CLI.
+pub fn status_cached(client: &McpClient, core: &str, db_path: &str) -> Result<McpStatus> {
+    let key = format!("{}\u{0}{core}\u{0}{db_path}", client.id);
+    if let Some(status) = STATUSES.get(&key) {
+        return Ok(status);
+    }
+    let status = client.status(core, db_path)?;
+    STATUSES.put(key, status);
+    Ok(status)
+}
+
+/// Probes every MCP client concurrently, so one slow client never holds the
+/// others, and reports each as unknown when its probe fails.
+pub fn probe_mcp_states(agents: &[&str], core: &str, db_path: &str) -> Vec<(String, McpStatus)> {
+    probe_agents(agents, |agent| match find_mcp_client(agent) {
+        Some(client) => status_cached(&client, core, db_path).unwrap_or(McpStatus::Unknown),
+        None => McpStatus::Unknown,
+    })
+}
+
+/// Runs one probe per name on its own thread and joins them all.
+fn probe_agents<T, F>(names: &[&str], probe: F) -> Vec<(String, T)>
+where
+    T: Send,
+    F: Fn(&str) -> T + Sync,
+{
+    // Tests override HOME and PATH per thread; a spawned probe needs them too.
+    #[cfg(test)]
+    let overrides = super::command::overrides::snapshot();
+    std::thread::scope(|scope| {
+        let handles: Vec<_> = names
+            .iter()
+            .map(|name| {
+                let probe = &probe;
+                let name = *name;
+                #[cfg(test)]
+                let overrides = overrides.clone();
+                scope.spawn(move || {
+                    #[cfg(test)]
+                    super::command::overrides::restore(overrides);
+                    (name.to_string(), probe(name))
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .filter_map(|handle| handle.join().ok())
+            .collect()
+    })
+}
+
+/// Claude Code's user-scoped servers live in its global config file, under
+/// `mcpServers`; reading it avoids running the CLI.
+fn claude_status(core: &str, db_path: &str) -> Result<McpStatus> {
+    if look_path("claude").is_none() {
+        return Ok(McpStatus::NotInstalled);
+    }
+    for path in claude_config_paths() {
+        let Ok(body) = fs::read(&path) else {
+            continue;
+        };
+        let Ok(root) = serde_json::from_slice::<Value>(&body) else {
+            continue;
+        };
+        let Some(entry) = root
+            .get("mcpServers")
+            .and_then(Value::as_object)
+            .and_then(|servers| servers.get(MCP_SERVER_NAME))
+        else {
+            continue;
+        };
+        return Ok(if entry_matches(entry, core, db_path) {
+            McpStatus::Configured
+        } else {
+            McpStatus::ConfiguredOther
+        });
+    }
+    Ok(McpStatus::NotConfigured)
+}
+
+/// Where Claude Code keeps its global config: `$CLAUDE_CONFIG_DIR/.claude.json`
+/// when set, then `~/.claude.json`.
+fn claude_config_paths() -> Vec<PathBuf> {
+    let mut paths = Vec::new();
+    if let Some(dir) = super::setup::claude_config_dir() {
+        paths.push(dir.join(".claude.json"));
+    }
+    if let Ok(home) = home_dir() {
+        let path = Path::new(&home).join(".claude.json");
+        if !paths.contains(&path) {
+            paths.push(path);
+        }
+    }
+    paths
+}
+
+fn entry_matches(entry: &Value, core: &str, db_path: &str) -> bool {
+    let command = entry.get("command").and_then(Value::as_str).unwrap_or("");
+    let args: Vec<&str> = entry
+        .get("args")
+        .and_then(Value::as_array)
+        .map(|args| args.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
+    let want = mcp_args(db_path);
+    command == core
+        && args.len() == want.len()
+        && args
+            .iter()
+            .zip(&want)
+            .all(|(arg, want)| *arg == want.as_str())
+}
+
 fn cli_status<S: AsRef<str>>(
     binary: &str,
     args: &[S],
     core: &str,
     db_path: &str,
 ) -> Result<McpStatus> {
+    cli_status_within(binary, args, core, db_path, PROBE_TIMEOUT)
+}
+
+fn cli_status_within<S: AsRef<str>>(
+    binary: &str,
+    args: &[S],
+    core: &str,
+    db_path: &str,
+    timeout: Duration,
+) -> Result<McpStatus> {
     if look_path(binary).is_none() {
         return Ok(McpStatus::NotInstalled);
     }
-    let (output, failure) = run(binary, args, Duration::from_secs(20));
+    let (output, failure) = run(binary, args, timeout);
     match failure {
-        Some(Failure::TimedOut) => Err(Error(format!("{binary} timed out"))),
+        Some(Failure::TimedOut) => Ok(McpStatus::Unknown),
         Some(Failure::Exit { .. }) => Ok(McpStatus::NotConfigured),
         Some(Failure::Spawn(message)) => Err(Error(message)),
         None => {
@@ -639,6 +781,83 @@ mod tests {
         assert_eq!(McpStatus::Unknown.as_str(), "unknown");
         assert_eq!(McpStatus::NotInstalled.to_string(), "not_installed");
         assert_eq!(McpStatus::ConfiguredOther.as_str(), "configured_other");
+    }
+
+    #[test]
+    fn a_slow_probe_times_out_as_unknown() {
+        use std::time::Instant;
+        let _lock = lock_env();
+        let dir = tempfile::tempdir().expect("dir");
+        let slow = dir.path().join("slow");
+        fs::write(&slow, "#!/bin/sh\nexec sleep 5\n").expect("write fake client");
+        set_mode(&slow, 0o755);
+        let _path = EnvGuard::set("PATH", dir.path());
+        let started = Instant::now();
+        let status = cli_status_within(
+            "slow",
+            &["mcp", "get", "haunt"],
+            "core",
+            "/tmp/db",
+            Duration::from_millis(150),
+        )
+        .expect("status");
+        assert_eq!(status, McpStatus::Unknown);
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "a stuck client must not hold the report: {:?}",
+            started.elapsed()
+        );
+    }
+
+    #[test]
+    fn probes_run_concurrently() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let active = AtomicUsize::new(0);
+        let peak = AtomicUsize::new(0);
+        let results = probe_agents(&["claude", "codex", "cursor"], |agent| {
+            let now = active.fetch_add(1, Ordering::SeqCst) + 1;
+            peak.fetch_max(now, Ordering::SeqCst);
+            std::thread::sleep(Duration::from_millis(80));
+            active.fetch_sub(1, Ordering::SeqCst);
+            agent.to_string()
+        });
+        assert_eq!(results.len(), 3);
+        assert!(
+            peak.load(Ordering::SeqCst) >= 2,
+            "probes ran one after another"
+        );
+    }
+
+    #[test]
+    fn claude_status_reads_its_config_file() {
+        let _lock = lock_env();
+        let home = tempfile::tempdir().expect("home");
+        let bin = tempfile::tempdir().expect("bin");
+        let claude = bin.path().join("claude");
+        fs::write(&claude, "#!/bin/sh\nexit 0\n").expect("write fake claude");
+        set_mode(&claude, 0o755);
+        let _home = EnvGuard::set("HOME", home.path());
+        let _path = EnvGuard::set("PATH", bin.path());
+        let _claude = EnvGuard::set("CLAUDE_CONFIG_DIR", String::new());
+        let path = home.path().join(".claude.json");
+        fs::write(
+            &path,
+            r#"{"mcpServers":{"haunt":{"command":"/bin/polterware","args":["-db","/tmp/db","mcp"]}}}"#,
+        )
+        .expect("write claude config");
+        assert_eq!(
+            claude_status("/bin/polterware", "/tmp/db").expect("status"),
+            McpStatus::Configured
+        );
+        assert_eq!(
+            claude_status("/other", "/tmp/db").expect("status"),
+            McpStatus::ConfiguredOther
+        );
+        fs::write(&path, "{}").expect("write empty config");
+        assert_eq!(
+            claude_status("/bin/polterware", "/tmp/db").expect("status"),
+            McpStatus::NotConfigured
+        );
     }
 
     fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {

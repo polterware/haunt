@@ -229,4 +229,14 @@ pub(crate) mod overrides {
     pub(crate) fn get(key: &'static str) -> Option<String> {
         VALUES.with(|values| values.borrow().get(key).cloned())
     }
+
+    /// The values of the calling thread, to carry into a thread it spawns.
+    pub(crate) fn snapshot() -> HashMap<&'static str, String> {
+        VALUES.with(|values| values.borrow().clone())
+    }
+
+    /// Gives a spawned thread the values of the thread that spawned it.
+    pub(crate) fn restore(values: HashMap<&'static str, String>) {
+        VALUES.with(|current| *current.borrow_mut() = values);
+    }
 }

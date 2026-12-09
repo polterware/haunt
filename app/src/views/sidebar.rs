@@ -12,7 +12,7 @@ use polterware_ui::icons::Icon;
 use polterware_ui::patterns::{SidebarItem, SidebarSectionLabel};
 use polterware_ui::theme::Theme;
 
-use crate::state::{AppState, Load, Route, Section, SettingsScope, SettingsTab};
+use crate::state::{AppState, Load, Section, SettingsScope, SettingsTab};
 
 /// `.pw-sidebar-nav`'s gap between its groups.
 const GROUP_GAP: f32 = 20.0;
@@ -116,12 +116,12 @@ pub fn sidebar(state: &Entity<AppState>, cx: &App) -> impl IntoElement + use<> {
                 .flex()
                 .flex_col()
                 .gap(px(GROUP_GAP))
-                .when(matches!(app.route(), Route::Project { .. }), |nav| {
+                .when(app.project_id().is_some(), |nav| {
                     nav.child(group("Now", &Section::NOW))
                         .child(group("Project", &Section::PROJECT))
                 }),
         )
-        .when(matches!(app.route(), Route::Project { .. }), |sidebar| {
+        .when(app.project_id().is_some(), |sidebar| {
             sidebar.child(
                 div()
                     .px(px(theme.space_2))

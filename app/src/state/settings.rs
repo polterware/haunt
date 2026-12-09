@@ -12,6 +12,7 @@
 
 use std::path::PathBuf;
 use std::process::Child;
+use std::time::Duration;
 
 use gpui::{App, AppContext as _, Context};
 use polterware_ui::icons::Icon;
@@ -176,6 +177,8 @@ pub struct SettingsState {
     tab: Option<SettingsTab>,
     project: Load<ProjectSettingsData>,
     setup: Load<AgentSetup>,
+    /// The setup read in flight; an older read, or its retry, is dropped.
+    setup_read: u64,
     setup_busy: bool,
     agents_sync_busy: bool,
     mcp_child: Option<Child>,
@@ -203,6 +206,7 @@ impl SettingsState {
             tab: None,
             project: Load::Idle,
             setup: Load::Idle,
+            setup_read: 0,
             setup_busy: false,
             agents_sync_busy: false,
             mcp_child: None,
@@ -345,30 +349,75 @@ impl AppState {
             return;
         };
         let project_id = self.open_project_id().unwrap_or_default();
-        if !matches!(self.settings.setup, Load::Ready(_)) {
+        // The setup on screen stays until a newer read answers, so returning to Agents
+        // draws it at once.
+        if matches!(self.settings.setup, Load::Idle) {
             self.settings.setup = Load::Loading;
         }
+        self.settings.setup_read += 1;
+        let read = self.settings.setup_read;
         cx.spawn(async move |this, cx| {
-            let result = cx
-                .background_spawn(async move {
-                    core.agent_run()
-                        .get_agent_setup(&GetAgentSetupRequest { project_id })
-                })
-                .await;
-            let _ = this.update(cx, |state, cx| {
-                state.settings.setup = match result {
-                    Ok(response) => Load::Ready(response.setup.unwrap_or_default()),
-                    Err(error) => {
-                        let text = message(&error, "Could not read agent setup.");
-                        state.lost(error, cx);
-                        state.toast(text.clone(), true);
-                        Load::Failed(text)
-                    }
-                };
-                cx.notify();
-            });
+            let mut wait = Duration::from_secs(1);
+            loop {
+                let core = core.clone();
+                let project = project_id.clone();
+                let result = cx
+                    .background_spawn(async move {
+                        core.agent_run().get_agent_setup(&GetAgentSetupRequest {
+                            project_id: project,
+                        })
+                    })
+                    .await;
+                let again = this
+                    .update(cx, |state, cx| {
+                        if state.settings.setup_read != read {
+                            return false;
+                        }
+                        match result {
+                            Ok(response) => {
+                                state.settings.setup =
+                                    Load::Ready(response.setup.unwrap_or_default());
+                                cx.notify();
+                                false
+                            }
+                            // A slow core is not an error: keep what is shown and ask again.
+                            Err(CoreError::TimedOut) => true,
+                            Err(error) => {
+                                let text = message(&error, "Could not read agent setup.");
+                                let unreachable = error == CoreError::NotRunning;
+                                state.settings.setup = Load::Failed(text.clone());
+                                if unreachable {
+                                    state.lost(error, cx);
+                                }
+                                state.toast(text, true);
+                                cx.notify();
+                                false
+                            }
+                        }
+                    })
+                    .unwrap_or(false);
+                if !again {
+                    break;
+                }
+                // Only while Agents is still showing; leaving it stops the retries.
+                let wanted = this
+                    .update(cx, |state, _| {
+                        state.settings.setup_read == read && state.reading_agent_setup()
+                    })
+                    .unwrap_or(false);
+                if !wanted {
+                    break;
+                }
+                cx.background_executor().timer(wait).await;
+                wait = (wait * 2).min(Duration::from_secs(10));
+            }
         })
         .detach();
+    }
+
+    /// Whether a setup read answers something on screen now.
+    fn reading_agent_setup(&self) -> bool {
+        matches!(self.route, Route::Agents { .. }) || self.settings.tab == Some(SettingsTab::Agents)
     }
 
     /// Applies one setup action (`link_cli`, `install_skill`, `remove_skill`, `install_plugin`,
@@ -407,7 +456,9 @@ impl AppState {
                         if let Some(setup) = response.setup {
                             state.settings.setup = Load::Ready(setup);
                         }
-                        state.push_toast(done, ToastTone::Success);
+                        if !done.is_empty() {
+                            state.push_toast(done, ToastTone::Success);
+                        }
                     }
                     Err(error) => {
                         state.toast(message(&error, "Could not change the agent setup."), true);
@@ -787,7 +838,14 @@ impl AppState {
                 match result {
                     Ok(clients) => {
                         state.settings.mcp_clients = Some(clients);
-                        state.load_agent_setup(cx);
+                        // The client CLIs ran in another process: forget the core's probes
+                        // so the agent rows show the new registration at once.
+                        state.apply_agent_setup(
+                            "refresh".to_string(),
+                            String::new(),
+                            String::new(),
+                            cx,
+                        );
                         state.push_toast(
                             if enabled {
                                 "MCP client set up."

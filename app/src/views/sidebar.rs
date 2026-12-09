@@ -1,10 +1,10 @@
 //! The app sidebar (`sidebar.tsx`, `sidebar.css`): on every screen, with the project's groups
 //! (Now: Inbox with its open count, Activity; Project: Milestones, Canvas, Structure, Knowledge)
 //! 20px apart, each under a label that collapses it (a collapsed group keeps its open row), and
-//! only inside a project. Agents lives in the title bar. Settings (the project's)
-//! closes the Project group: it opens the settings dialog on General, and is lit while that
-//! dialog shows the project's settings. The footer pins App settings on every screen. The Inbox
-//! count is the danger badge while something blocks.
+//! only inside a project. Agents and App settings live in the title bar. The footer pins the
+//! project's settings inside a project: it opens the settings dialog on General, and is lit while
+//! that dialog shows the project's settings. The Inbox count is the danger badge while something
+//! blocks.
 
 use gpui::{App, Entity, IntoElement, div, prelude::*, px};
 use polterware_ui::count_badge::{CountBadge, CountTone};
@@ -55,7 +55,8 @@ pub fn sidebar(state: &Entity<AppState>, cx: &App) -> impl IntoElement + use<> {
     let settings_state = state.clone();
     let project_settings = move || {
         SidebarItem::new("sidebar-project-settings", "Settings")
-            .icon(Icon::Sliders)
+            .icon(Icon::Settings)
+            .footer()
             .active(settings_open)
             .on_click({
                 let settings_state = settings_state.clone();
@@ -68,7 +69,7 @@ pub fn sidebar(state: &Entity<AppState>, cx: &App) -> impl IntoElement + use<> {
             })
     };
 
-    let group = |label: &'static str, sections: &[Section], settings: bool| {
+    let group = |label: &'static str, sections: &[Section]| {
         let collapsed = app.group_collapsed(label);
         let toggle = state.clone();
         div()
@@ -95,9 +96,6 @@ pub fn sidebar(state: &Entity<AppState>, cx: &App) -> impl IntoElement + use<> {
                     .filter(|section| !collapsed || active == Some(**section))
                     .map(|section| item(*section)),
             )
-            .when(settings && (!collapsed || settings_open), |group| {
-                group.child(project_settings())
-            })
     };
 
     div()
@@ -119,31 +117,16 @@ pub fn sidebar(state: &Entity<AppState>, cx: &App) -> impl IntoElement + use<> {
                 .flex_col()
                 .gap(px(GROUP_GAP))
                 .when(matches!(app.route(), Route::Project { .. }), |nav| {
-                    nav.child(group("Now", &Section::NOW, false)).child(group(
-                        "Project",
-                        &Section::PROJECT,
-                        true,
-                    ))
+                    nav.child(group("Now", &Section::NOW))
+                        .child(group("Project", &Section::PROJECT))
                 }),
         )
-        .child(
-            div().px(px(theme.space_2)).pb(px(theme.space_1)).child(
-                SidebarItem::new("sidebar-app-settings", "Settings")
-                    .icon(Icon::Settings)
-                    .footer()
-                    .active(
-                        app.settings_tab()
-                            .is_some_and(|tab| tab.scope() == SettingsScope::App),
-                    )
-                    .on_click({
-                        let state = state.clone();
-                        move |_, cx| {
-                            state.update(cx, |state, cx| {
-                                state.open_settings(SettingsTab::Agents, cx);
-                                cx.notify();
-                            });
-                        }
-                    }),
-            ),
-        )
+        .when(matches!(app.route(), Route::Project { .. }), |sidebar| {
+            sidebar.child(
+                div()
+                    .px(px(theme.space_2))
+                    .pb(px(theme.space_1))
+                    .child(project_settings()),
+            )
+        })
 }

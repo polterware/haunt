@@ -158,6 +158,8 @@ message AgentKnowledge {
   string mcp_state = 4;
   SessionHook session_hook = 5;
   repeated KnowledgeSwitch switches = 6;
+  string level = 7;
+  string guard = 8;
 }
 
 // AgentSetup is the setup doctor's view: the hook switches, the Claude Code
@@ -193,7 +195,10 @@ message ApplyAgentSetupResponse { AgentSetup setup = 1; }
 // ListHookSwitches is the cheap read hooks use; GetAgentSetup also runs the doctor.
 // With an agent, each switch is that agent's effective value.
 message ListHookSwitchesRequest { string agent = 1; }
-message ListHookSwitchesResponse { repeated HookSwitch hooks = 1; }
+message ListHookSwitchesResponse {
+  repeated HookSwitch hooks = 1;
+  string level = 2;
+}
 message SetHookSwitchRequest {
   string name = 1;
   bool enabled = 2;
@@ -209,7 +214,15 @@ message SetAgentKnowledgeSwitchRequest {
 }
 message SetAgentKnowledgeSwitchResponse { AgentSetup setup = 1; }
 
+message SetAgentLevelRequest {
+  string agent = 1;
+  string level = 2;
+  string project_id = 3;
+}
+message SetAgentLevelResponse { AgentSetup setup = 1; }
+
 service AgentRunService {
+  rpc SetAgentLevel(SetAgentLevelRequest) returns (SetAgentLevelResponse);
   rpc GetAgentSetup(GetAgentSetupRequest) returns (GetAgentSetupResponse);
   rpc ApplyAgentSetup(ApplyAgentSetupRequest) returns (ApplyAgentSetupResponse);
   rpc ListHookSwitches(ListHookSwitchesRequest) returns (ListHookSwitchesResponse);

@@ -1,8 +1,8 @@
 //! The root view: the title bar over the sidebar and the routed page on the main surface, with
 //! the settings dialog, Commander, the shared Composer, and toasts over them. The Projects
-//! screen has no sidebar. C (`shell.create`) creates from anywhere in a project, outside a
-//! field, a menu, or a dialog: what the open tab creates on Milestones and Knowledge, else a
-//! card. Its chords and Commander's follow the remaps Settings › Shortcuts saved.
+//! screen also has the global sidebar. C (`shell.create`) creates from anywhere in a project,
+//! outside a field, a menu, or a dialog: what the open tab creates on Milestones and Knowledge,
+//! else a card. Its chords and Commander's follow the remaps Settings › Shortcuts saved.
 //!
 //! Quitting does what Local core says: asks (Quit, Quit & Stop Core, or Cancel, as the
 //! Electron Desktop's question), keeps the core running, or stops it first. The question is
@@ -36,7 +36,7 @@ use crate::views::knowledge::KnowledgeView;
 use crate::views::milestones::MilestonesView;
 use crate::views::new_project::NewProjectView;
 use crate::views::projects::ProjectsView;
-use crate::views::settings::SettingsView;
+use crate::views::settings::{AgentsView, SettingsView};
 use crate::views::structure::StructureView;
 use crate::views::titlebar::TitlebarParts;
 use crate::views::{sidebar, titlebar};
@@ -92,6 +92,7 @@ pub struct AppView {
     structure: Entity<StructureView>,
     canvas: Entity<CanvasView>,
     settings: Entity<SettingsView>,
+    agents: Entity<AgentsView>,
     compose: Entity<ComposeView>,
     new_project: Entity<NewProjectView>,
     new_project_was_open: bool,
@@ -288,7 +289,8 @@ impl AppView {
                     Section::Knowledge => Some(self.knowledge.read(cx).filters_for(tab).clone()),
                     Section::Canvas => None,
                 },
-                _ => Some(self.projects.read(cx).filters().clone()),
+                Route::Projects => Some(self.projects.read(cx).filters().clone()),
+                Route::Agents => None,
             };
             if let Some(filters) = filters
                 && filters.update(cx, |filters, cx| filters.open_from_shortcut(cx))
@@ -342,6 +344,7 @@ impl AppView {
         let structure = cx.new(|cx| StructureView::new(state.clone(), window, cx));
         let canvas = cx.new(|cx| CanvasView::new(state.clone(), cx));
         let settings = cx.new(|cx| SettingsView::new(state.clone(), window, cx));
+        let agents = cx.new(|cx| AgentsView::new(settings.clone(), cx));
         let compose = cx.new(|cx| ComposeView::new(state.clone(), window, cx));
         let switcher = cx.new(ListPopover::new);
         cx.observe(&switcher, |_, _, cx| cx.notify()).detach();
@@ -394,6 +397,7 @@ impl AppView {
             structure,
             canvas,
             settings,
+            agents,
             compose,
             new_project,
             new_project_was_open: false,
@@ -525,6 +529,7 @@ impl AppView {
     fn page(&self, cx: &mut Context<Self>) -> AnyElement {
         match self.state.read(cx).route() {
             Route::Projects => self.projects.clone().into_any_element(),
+            Route::Agents => self.agents.clone().into_any_element(),
             Route::Project { section, .. } => match section {
                 Section::Inbox => self.inbox.clone().into_any_element(),
                 Section::Activity => self.activity.clone().into_any_element(),
@@ -603,12 +608,12 @@ impl Render for AppView {
             .min_w(px(0.0))
             .pr(px(theme.space_2))
             .pb(px(theme.space_2))
-            .when(!in_project || self.sidebar_hidden, |frame| {
+            .when(self.sidebar_hidden && in_project, |frame| {
                 frame.pl(px(theme.space_2))
             })
             .child(main_surface(page, &theme));
         let mut body = div().flex_1().min_h(px(0.0)).w_full().flex().flex_row();
-        if in_project && !self.sidebar_hidden {
+        if !in_project || !self.sidebar_hidden {
             body = body.child(sidebar::sidebar(&self.state, cx));
         }
         body = body.child(frame);

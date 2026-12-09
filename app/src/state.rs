@@ -143,6 +143,7 @@ pub struct Knowledge {
 pub enum Route {
     /// The Projects screen, reached through Home.
     Projects,
+    Agents,
     Project {
         id: String,
         section: Section,
@@ -466,7 +467,7 @@ impl AppState {
     fn project_id(&self) -> Option<&str> {
         match &self.route {
             Route::Project { id, .. } => Some(id),
-            Route::Projects => None,
+            Route::Projects | Route::Agents => None,
         }
     }
 
@@ -649,6 +650,9 @@ impl AppState {
             self.load_canvases(cx);
         }
         self.reload_settings(cx);
+        if matches!(self.route, Route::Agents) {
+            self.load_agent_setup(cx);
+        }
     }
 
     fn load_projects(&mut self, cx: &mut Context<Self>) {
@@ -1648,6 +1652,9 @@ impl AppState {
         let was_canvas = self.section() == Some(Section::Canvas);
         self.route = route;
         self.commander_open = false;
+        if matches!(self.route, Route::Agents) {
+            self.load_agent_setup(cx);
+        }
         if matches!(self.route, Route::Project { .. }) {
             self.load_inbox(cx);
             if matches!(self.catalog, Load::Idle) {
@@ -1700,6 +1707,10 @@ impl AppState {
         self.history_index += 1;
         let route = self.history[self.history_index].clone();
         self.enter(route, cx);
+    }
+
+    pub fn go_agents(&mut self, cx: &mut Context<Self>) {
+        self.navigate(Route::Agents, cx);
     }
 
     pub fn go_home(&mut self, cx: &mut Context<Self>) {

@@ -1,19 +1,14 @@
-//! App settings › Agents (`SettingsTab::Agents`): the machine-wide sections first, Command line
-//! (`polterware` on PATH) and the MCP helper (its process and database), then one card per agent
-//! in Dispatch's Delegation composition: its avatar and name, the state of its skill, MCP client,
-//! and session hook with their install and fix actions (Claude Code's card also holds the
-//! plugin), and one row per knowledge switch. Agents that are not installed collapse into one
-//! line at the end.
+//! Machine-wide agent settings and the shared controls for the Agents page.
+//! The settings dialog keeps the CLI and MCP helper; the page holds agent configuration.
 
 use std::rc::Rc;
 
 use gpui::{
     AnyElement, App, AppContext as _, ClipboardItem, Context, Entity, IntoElement, SharedString,
-    WeakEntity, div, prelude::*, px,
+    WeakEntity, Window, div, prelude::*, px,
 };
 use polterware_ui::bots::agent_avatar;
-use polterware_ui::button::{ButtonKind, button};
-use polterware_ui::card::card;
+use polterware_ui::button::{Button, ButtonKind, ButtonSize, button};
 use polterware_ui::chip::chip;
 use polterware_ui::icon_tile::TileTone;
 use polterware_ui::icons::Icon;
@@ -25,8 +20,8 @@ use polterware_ui::toast::ToastTone;
 
 use super::SettingsView;
 use crate::contracts::{
-    AgentKnowledge, AgentSetup, ClaudePlugin, CliInstall, HookSwitch, KnowledgeSwitch,
-    SessionHook, SkillFolder,
+    AgentKnowledge, AgentSetup, ClaudePlugin, CliInstall, HookSwitch, KnowledgeSwitch, SessionHook,
+    SkillFolder,
 };
 use crate::mcp::McpStatus;
 use crate::state::{AppState, Load};
@@ -207,10 +202,21 @@ pub fn agent_label(agent: &str) -> String {
     }
 }
 
+fn matches_agent_search(agent: &str, query: &str) -> bool {
+    let query = query.trim().to_lowercase();
+    agent.to_lowercase().contains(&query) || agent_label(agent).to_lowercase().contains(&query)
+}
+
+fn level_summary(level: &str) -> &'static str {
+    match level {
+        "spec" => "spec · card required",
+        "context" => "context",
+        _ => "off",
+    }
+}
+
 /// The agents split into those on this machine and those that are not, each in the core's order.
-pub fn order_agents(
-    knowledge: &[AgentKnowledge],
-) -> (Vec<&AgentKnowledge>, Vec<&AgentKnowledge>) {
+pub fn order_agents(knowledge: &[AgentKnowledge]) -> (Vec<&AgentKnowledge>, Vec<&AgentKnowledge>) {
     knowledge.iter().partition(|agent| agent.present)
 }
 
@@ -628,12 +634,7 @@ impl SettingsView {
                 ButtonKind::Secondary,
                 enabled,
                 gated(enabled, view.clone(), |this, cx| {
-                    this.apply_setup(
-                        "link_cli",
-                        "",
-                        "polterware now runs this app's core.",
-                        cx,
-                    );
+                    this.apply_setup("link_cli", "", "polterware now runs this app's core.", cx);
                 }),
                 cx,
             ));
@@ -656,92 +657,113 @@ impl SettingsView {
         // 2. MCP helper
         column = column.child(self.mcp_section(mcp_status.as_ref(), mcp_busy, theme, cx));
 
-        // 3. Agents
-        column = column.child(self.agents_group(&setup, enabled, mcp_busy, theme, cx));
-
         column.into_any_element()
     }
 
-    /// The Agents group: a card per installed agent, then one line for the others.
-    fn agents_group(
+    pub(super) fn agent_route(
         &mut self,
-        setup: &AgentSetup,
-        enabled: bool,
-        mcp_busy: bool,
-        theme: Theme,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let (installed, missing) = order_agents(&setup.agent_knowledge);
-        let mut group = div().w_full().flex().flex_col().gap(px(theme.space_3)).child(
-            div()
+        let theme = *Theme::global(cx);
+        let query = self.agent_search.read(cx).text().to_string();
+        let (setup, loaded) = self.setup(cx);
+        let content = if let Some(setup) = setup {
+            let filtered: Vec<_> = setup
+                .agent_knowledge
+                .iter()
+                .filter(|a| matches_agent_search(&a.agent, &query))
+                .cloned()
+                .collect();
+            let (installed, missing) = order_agents(&filtered);
+            let mut list = div()
+                .w_full()
                 .flex()
                 .flex_col()
-                .gap(px(2.0))
-                .child(
+                .rounded(px(theme.radius_card))
+                .border_1()
+                .border_color(theme.color_border)
+                .overflow_hidden();
+            let count = installed.len();
+            for (i, agent) in installed.iter().enumerate() {
+                list = list.child(self.agent_card(
+                    agent,
+                    &setup,
+                    i == 0,
+                    i + 1 == count && missing.is_empty(),
+                    cx,
+                ));
+            }
+            if !missing.is_empty() {
+                let mut avatars = div().flex().items_center().gap(px(2.0));
+                for agent in missing.iter().take(8) {
+                    avatars = avatars.child(agent_avatar(&agent.agent, "", 18.0));
+                }
+                let names = missing
+                    .iter()
+                    .map(|a| agent_label(&a.agent))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                list = list.child(
                     div()
-                        .text_size(px(theme.font_size_sm))
-                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .text_color(theme.color_text_primary)
-                        .child("Agents"),
-                )
-                .child(
-                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(theme.space_2))
+                        .px(px(16.0))
+                        .py(px(theme.space_3))
                         .text_size(px(theme.font_size_xs))
                         .text_color(theme.color_text_muted)
+                        .child(avatars)
                         .child(
-                            "Each agent's skill, MCP client, and session hook, and what its hooks emit.",
+                            div()
+                                .flex_1()
+                                .min_w(px(0.0))
+                                .truncate()
+                                .child(format!("Not installed: {names}")),
                         ),
-                ),
-        );
-        if setup.agent_knowledge.is_empty() {
-            group = group.child(note("This core does not report per-agent setup yet.", theme));
-        } else if installed.is_empty() {
-            group = group.child(note("No coding agent was found on this computer.", theme));
-        }
-        for known in installed {
-            group = group.child(self.agent_card(known, setup, enabled, mcp_busy, theme, cx));
-        }
-        if !missing.is_empty() {
-            let mut avatars = div().flex().items_center().gap(px(2.0));
-            for known in missing.iter().take(8) {
-                avatars = avatars.child(agent_avatar(&known.agent, "", 18.0));
+                );
             }
-            let names = missing
-                .iter()
-                .map(|known| agent_label(&known.agent))
-                .collect::<Vec<_>>()
-                .join(", ");
-            group = group.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(theme.space_2))
-                    .opacity(0.7)
-                    .child(avatars)
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w(px(0.0))
-                            .text_size(px(theme.font_size_xs))
-                            .text_color(theme.color_text_muted)
-                            .child(SharedString::from(format!("Not installed: {names}"))),
-                    ),
-            );
-        }
-        polterware_ui::patterns::settings_anchor("Agents", group).into_any_element()
+            if filtered.is_empty() {
+                if setup.agent_knowledge.is_empty() {
+                    note("This core does not report per-agent setup yet.", theme)
+                } else {
+                    note("No agents match", theme)
+                }
+            } else {
+                list.into_any_element()
+            }
+        } else if !loaded {
+            settings_skeleton(5)
+        } else {
+            note("Could not read agent setup.", theme)
+        };
+        polterware_ui::page_content(
+            "agents-page",
+            polterware_ui::patterns::toolbar(
+                div(),
+                div().w(px(200.0)).child(self.agent_search.clone()),
+                cx,
+            ),
+            16.0,
+            content,
+            window,
+            cx,
+        )
     }
 
-    /// One installed agent: its avatar and name, its skill, MCP client, and session hook (and
-    /// Claude Code's plugin), then a row per knowledge switch.
+    /// One installed agent: its avatar and name, its level, and, opened, its knowledge switches
+    /// and its skill, MCP client, session hook, and plugin (Claude Code's).
     fn agent_card(
         &mut self,
         known: &AgentKnowledge,
         setup: &AgentSetup,
-        enabled: bool,
-        mcp_busy: bool,
-        theme: Theme,
+        first: bool,
+        last: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let theme = *Theme::global(cx);
+        let enabled = !self.state.read(cx).setup_busy();
+        let mcp_busy = self.state.read(cx).mcp_busy();
         let view = cx.entity().downgrade();
         let agent = known.agent.clone();
         let name = agent_label(&agent);
@@ -848,45 +870,169 @@ impl SettingsView {
             ));
         }
 
-        // Knowledge switches
+        let mut switches = div()
+            .w_full()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(theme.space_3));
         for switch in &known.switches {
             let row = switch_row(&agent, switch, &setup.hooks);
             let toggle = self.knowledge_switch(&agent, &row.name, row.on, cx);
-            let selector = format!("settings-hook-{agent}-{}", row.name);
-            let usable = enabled && row.supported;
-            rows = rows.child(settings_row(
-                row.label,
-                text_or_none(&row.note),
-                div()
-                    .debug_selector(move || selector)
-                    .when(!usable, |item| item.opacity(0.45))
-                    .child(toggle),
-                cx,
-            ));
-        }
-
-        card(cx)
-            .w_full()
-            .p(px(16.0))
-            .flex()
-            .flex_col()
-            .gap(px(theme.space_2))
-            .child(
+            switches = switches.child(
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(theme.space_3))
-                    .child(agent_avatar(&agent, "", 28.0))
+                    .gap(px(theme.space_1))
+                    .when(!row.supported || !enabled, |d| d.opacity(0.45))
                     .child(
                         div()
+                            .text_size(px(theme.font_size_xs))
+                            .text_color(theme.color_text_secondary)
+                            .child(row.name),
+                    )
+                    .child(toggle),
+            );
+        }
+        let open = self.agent_open.contains(&agent);
+        let mut levels = div()
+            .flex()
+            .items_center()
+            .gap(px(2.0))
+            .p(px(2.0))
+            .rounded_full()
+            .bg(theme.color_surface_subtle)
+            .border_1()
+            .border_color(theme.color_border);
+        for (value, label) in [("off", "Off"), ("context", "Context"), ("spec", "Spec")] {
+            let key = agent.clone();
+            levels = levels.child(
+                button(
+                    SharedString::from(format!("agent-level-{agent}-{value}")),
+                    label.to_string(),
+                    if known.level == value {
+                        ButtonKind::Secondary
+                    } else {
+                        ButtonKind::Ghost
+                    },
+                    gated(enabled, view.clone(), move |this, cx| {
+                        if value == "off" {
+                            this.agent_open.remove(&key);
+                        }
+                        this.state.update(cx, |state, cx| {
+                            state.set_agent_level(key.clone(), value.to_string(), cx)
+                        });
+                    }),
+                    cx,
+                )
+                .size(ButtonSize::Sm),
+            );
+        }
+        let key = agent.clone();
+        let toggle = Button::new(
+            SharedString::from(format!("agent-toggle-{agent}")),
+            ButtonKind::Ghost,
+        )
+        .size(ButtonSize::Icon)
+        .icon(if open {
+            Icon::ChevronDown
+        } else {
+            Icon::ChevronRight
+        })
+        .tooltip(if open { "Collapse" } else { "Expand" })
+        .on_click(move |_, cx| {
+            if let Some(view) = view.upgrade() {
+                view.update(cx, |this, cx| {
+                    if !this.agent_open.remove(&key) {
+                        this.agent_open.insert(key.clone());
+                    }
+                    cx.notify();
+                });
+            }
+        });
+        let head = div()
+            .id(SharedString::from(format!("agent-row-{agent}")))
+            .w_full()
+            .px(px(16.0))
+            .py(px(theme.space_3))
+            .flex()
+            .items_center()
+            .gap(px(theme.space_3))
+            .when(first, |d| d.rounded_t(px(theme.radius_card)))
+            .when(last && !open, |d| d.rounded_b(px(theme.radius_card)))
+            .hover(|style| style.bg(theme.color_surface_hover))
+            .child(div().flex_none().child(agent_avatar(&agent, "", 20.0)))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.0))
+                    .child(
+                        div()
+                            .whitespace_nowrap()
+                            .truncate()
                             .text_size(px(theme.font_size_sm))
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .text_color(theme.color_text_primary)
-                            .child(SharedString::from(name)),
+                            .font_weight(gpui::FontWeight::MEDIUM)
+                            .child(name),
+                    )
+                    .child(
+                        div()
+                            .truncate()
+                            .text_size(px(theme.font_size_xs))
+                            .text_color(theme.color_text_muted)
+                            .child(level_summary(&known.level)),
                     ),
             )
-            .child(rows)
-            .into_any_element()
+            .child(div().flex_none().child(levels))
+            .child(div().flex_none().child(toggle));
+        let mut body = div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .when(!last, |d| {
+                d.border_b(px(1.0)).border_color(theme.color_border)
+            })
+            .child(head);
+        if open && known.level != "off" {
+            let title = |text: &'static str| {
+                div()
+                    .text_size(px(theme.font_size_xs))
+                    .text_color(theme.color_text_muted)
+                    .child(text)
+            };
+            let mut details = div()
+                .w_full()
+                .pl(px(48.0))
+                .pr(px(16.0))
+                .pb(px(theme.space_3))
+                .flex()
+                .flex_col()
+                .gap(px(theme.space_2))
+                .child(title("KNOWLEDGE"))
+                .child(switches)
+                .child(div().w_full().h(px(1.0)).bg(theme.color_border))
+                .child(title("SETUP"))
+                .child(rows);
+            if known.level == "spec" {
+                let message = if known.guard == "unsupported" {
+                    "Guard unsupported for this agent"
+                } else if known.guard == "installed" {
+                    "Guard installed: edits without a claimed card task are blocked."
+                } else {
+                    "Guard not installed"
+                };
+                details = details.child(
+                    div()
+                        .text_size(px(theme.font_size_xs))
+                        .text_color(theme.color_text_muted)
+                        .child(message),
+                );
+            }
+            body = body.child(details);
+        }
+        body.into_any_element()
     }
 
     /// Claude Code's plugin: its state and the action that installs, updates, enables, or
@@ -1006,7 +1152,9 @@ impl SettingsView {
             }),
             cx,
         );
-        let command = status.map(|status| status.command.clone()).unwrap_or_default();
+        let command = status
+            .map(|status| status.command.clone())
+            .unwrap_or_default();
         let config = status
             .map(|status| status.cursor_config.clone())
             .unwrap_or_default();
@@ -1018,7 +1166,11 @@ impl SettingsView {
             .map(|pid| format!("PID {pid}"))
             .unwrap_or_else(|| "\u{2014}".into());
         let database = truncate_path(
-            &home_relative(status.map(|status| status.db_path.as_str()).unwrap_or_default()),
+            &home_relative(
+                status
+                    .map(|status| status.db_path.as_str())
+                    .unwrap_or_default(),
+            ),
             56,
         );
         let rows = div()
@@ -1036,7 +1188,10 @@ impl SettingsView {
             .child(settings_row(
                 "Database",
                 None,
-                div().max_w(px(260.0)).overflow_hidden().child(mono(database)),
+                div()
+                    .max_w(px(260.0))
+                    .overflow_hidden()
+                    .child(mono(database)),
                 cx,
             ))
             .child(settings_row(
@@ -1094,6 +1249,21 @@ mod tests {
     }
 
     #[test]
+    fn search_matches_agent_id_and_display_name() {
+        assert!(matches_agent_search("claude", "CLAUDE"));
+        assert!(matches_agent_search("gemini", " cli "));
+        assert!(matches_agent_search("codex", ""));
+        assert!(!matches_agent_search("codex", "claude"));
+    }
+
+    #[test]
+    fn guidance_summary_names_card_requirement() {
+        assert_eq!(level_summary("spec"), "spec · card required");
+        assert_eq!(level_summary("context"), "context");
+        assert_eq!(level_summary("off"), "off");
+    }
+
+    #[test]
     fn installed_agents_come_first_in_the_core_order() {
         let all = vec![
             agent("cursor", false),
@@ -1102,9 +1272,8 @@ mod tests {
             agent("codex", true),
         ];
         let (installed, missing) = order_agents(&all);
-        let names = |list: &[&AgentKnowledge]| {
-            list.iter().map(|a| a.agent.clone()).collect::<Vec<_>>()
-        };
+        let names =
+            |list: &[&AgentKnowledge]| list.iter().map(|a| a.agent.clone()).collect::<Vec<_>>();
         assert_eq!(names(&installed), ["claude", "codex"]);
         assert_eq!(names(&missing), ["cursor", "gemini"]);
     }
@@ -1144,9 +1313,18 @@ mod tests {
 
     #[test]
     fn the_mcp_state_picks_the_action() {
-        assert_eq!(McpState::from_wire("configured").action(), Some(("Remove", false)));
-        assert_eq!(McpState::from_wire("configured_other").action(), Some(("Set up", true)));
-        assert_eq!(McpState::from_wire("not_configured").action(), Some(("Set up", true)));
+        assert_eq!(
+            McpState::from_wire("configured").action(),
+            Some(("Remove", false))
+        );
+        assert_eq!(
+            McpState::from_wire("configured_other").action(),
+            Some(("Set up", true))
+        );
+        assert_eq!(
+            McpState::from_wire("not_configured").action(),
+            Some(("Set up", true))
+        );
         assert_eq!(McpState::from_wire("unsupported").action(), None);
         assert_eq!(McpState::from_wire("anything").label(), "Unknown");
     }

@@ -63,6 +63,22 @@ impl super::Store {
         Ok(())
     }
 
+    /// Explicit agent levels; missing entries derive from installed hooks.
+    pub fn agent_levels(&self) -> Result<HashMap<String, String>> {
+        let mut stmt = self.db.prepare("SELECT agent, level FROM agent_levels")?;
+        let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        rows.collect::<std::result::Result<HashMap<_, _>, _>>()
+            .map_err(Into::into)
+    }
+
+    pub fn set_agent_level(&self, agent: &str, level: &str) -> Result<()> {
+        self.db.execute(
+            "INSERT INTO agent_levels(agent, level, updated_at) VALUES(?,?,?) ON CONFLICT(agent) DO UPDATE SET level=excluded.level, updated_at=excluded.updated_at",
+            params![agent, level, format_rfc3339(OffsetDateTime::now_utc())],
+        )?;
+        Ok(())
+    }
+
     /// Turns one hook on or off.
     pub fn set_hook_switch(&self, name: &str, enabled: bool) -> Result<()> {
         let value = i64::from(enabled);
@@ -78,6 +94,20 @@ impl super::Store {
 #[cfg(test)]
 mod tests {
     use crate::providers::sqlite::test_support::TempStore;
+
+    #[test]
+    fn levels_persist_independently() {
+        let holder = TempStore::new();
+        let store = &holder.store;
+        assert!(store.agent_levels().unwrap().is_empty());
+        store.set_agent_level("codex", "spec").unwrap();
+        store.set_agent_level("claude", "context").unwrap();
+        store.set_agent_level("codex", "off").unwrap();
+        let levels = store.agent_levels().unwrap();
+        assert_eq!(levels.get("codex").map(String::as_str), Some("off"));
+        assert_eq!(levels.get("claude").map(String::as_str), Some("context"));
+        assert!(store.set_agent_level("codex", "invalid").is_err());
+    }
 
     #[test]
     fn hook_switches_default_on_and_round_trip() {

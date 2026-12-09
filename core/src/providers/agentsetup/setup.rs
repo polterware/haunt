@@ -176,7 +176,10 @@ pub fn command_binary() -> Result<PathBuf> {
             }
         }
     }
-    if matches!(exe.file_name().and_then(|n| n.to_str()), Some("haunt" | "polterware")) {
+    if matches!(
+        exe.file_name().and_then(|n| n.to_str()),
+        Some("haunt" | "polterware")
+    ) {
         return Ok(exe);
     }
     for path in [
@@ -798,7 +801,14 @@ fn shell_quote(p: &str) -> String {
 }
 
 /// The subcommands a hook command can run, besides the SessionStart status.
-const HOOK_SUBS: [&str; 5] = ["stop", "lint", "context", "session-start", "session-end"];
+const HOOK_SUBS: [&str; 6] = [
+    "stop",
+    "lint",
+    "context",
+    "session-start",
+    "session-end",
+    "guard",
+];
 
 /// Reports whether `cmd` is recognized as our hook command: a `polterware`
 /// binary followed by ` hook` (or ` hook status`, or another hook subcommand).
@@ -1331,6 +1341,19 @@ mod tests {
     }
 
     #[test]
+    fn guard_hook_installs_and_removes_for_supported_agents() {
+        let home = tempfile::tempdir().unwrap();
+        for agent in ["claude", "codex", "gemini", "qwen", "copilot", "grok"] {
+            let hook = agent_hook_for(home.path(), agent, "guard").unwrap();
+            hook.install("/usr/bin/polterware").unwrap();
+            assert!(!hook.registered().is_empty(), "{agent}");
+            hook.uninstall().unwrap();
+            assert!(hook.registered().is_empty(), "{agent}");
+        }
+        assert!(agent_hook_for(home.path(), "cursor", "guard").is_none());
+    }
+
+    #[test]
     fn install_skill_overwrites_an_outdated_copy() {
         let f = fixture();
         let dir = resolve_skill(&f.home, "codex").unwrap().dir;
@@ -1462,7 +1485,10 @@ mod tests {
         }
 
         let codex = json(home.join(".codex/hooks.json"));
-        assert_eq!(codex["hooks"]["Stop"][0]["hooks"][0]["command"], cmd("codex", "stop"));
+        assert_eq!(
+            codex["hooks"]["Stop"][0]["hooks"][0]["command"],
+            cmd("codex", "stop")
+        );
         let post = codex["hooks"]["PostToolUse"].as_array().unwrap();
         assert_eq!(post.len(), 2, "lint and context are two groups: {post:?}");
         assert_eq!(post[0]["matcher"], "apply_patch|Edit|Write");
@@ -1472,30 +1498,63 @@ mod tests {
 
         let cursor = json(home.join(".cursor/hooks.json"));
         assert_eq!(cursor["version"], 1);
-        assert_eq!(cursor["hooks"]["afterFileEdit"][0]["command"], cmd("cursor", "lint"));
+        assert_eq!(
+            cursor["hooks"]["afterFileEdit"][0]["command"],
+            cmd("cursor", "lint")
+        );
         assert_eq!(cursor["hooks"]["postToolUse"][0]["matcher"], "Read|Write");
-        assert_eq!(cursor["hooks"]["sessionEnd"][0]["command"], cmd("cursor", "session-end"));
-        assert!(cursor["hooks"].get("stop").is_none(), "Cursor's stop only re-prompts");
+        assert_eq!(
+            cursor["hooks"]["sessionEnd"][0]["command"],
+            cmd("cursor", "session-end")
+        );
+        assert!(
+            cursor["hooks"].get("stop").is_none(),
+            "Cursor's stop only re-prompts"
+        );
 
         let g = json(gemini.clone());
         assert_eq!(g["general"]["vimMode"], true);
-        assert_eq!(g["hooks"]["AfterAgent"][0]["hooks"][0]["command"], cmd("gemini", "stop"));
+        assert_eq!(
+            g["hooks"]["AfterAgent"][0]["hooks"][0]["command"],
+            cmd("gemini", "stop")
+        );
         assert_eq!(g["hooks"]["AfterAgent"][0]["hooks"][0]["timeout"], 10000);
         assert_eq!(g["hooks"]["AfterTool"].as_array().unwrap().len(), 2);
-        assert_eq!(g["hooks"]["SessionEnd"][0]["hooks"][0]["command"], cmd("gemini", "session-end"));
+        assert_eq!(
+            g["hooks"]["SessionEnd"][0]["hooks"][0]["command"],
+            cmd("gemini", "session-end")
+        );
 
         let qwen = json(home.join(".qwen/settings.json"));
-        assert_eq!(qwen["hooks"]["Stop"][0]["hooks"][0]["command"], cmd("qwen", "stop"));
-        assert_eq!(qwen["hooks"]["PostToolUse"][1]["matcher"], "read_file|write_file|edit");
+        assert_eq!(
+            qwen["hooks"]["Stop"][0]["hooks"][0]["command"],
+            cmd("qwen", "stop")
+        );
+        assert_eq!(
+            qwen["hooks"]["PostToolUse"][1]["matcher"],
+            "read_file|write_file|edit"
+        );
 
         let copilot = home.join(".copilot/hooks/polterware.json");
         let cp = json(copilot.clone());
-        assert_eq!(cp["hooks"]["sessionEnd"][0]["bash"], cmd("copilot", "session-end"));
-        assert!(cp["hooks"].get("postToolUse").is_none(), "Copilot hooks have no matcher");
+        assert_eq!(
+            cp["hooks"]["sessionEnd"][0]["bash"],
+            cmd("copilot", "session-end")
+        );
+        assert!(
+            cp["hooks"].get("postToolUse").is_none(),
+            "Copilot hooks have no matcher"
+        );
 
         let grok = json(home.join(".grok/hooks/polterware.json"));
-        assert_eq!(grok["hooks"]["Stop"][0]["hooks"][0]["command"], cmd("grok", "stop"));
-        assert_eq!(grok["hooks"]["SessionEnd"][0]["hooks"][0]["command"], cmd("grok", "session-end"));
+        assert_eq!(
+            grok["hooks"]["Stop"][0]["hooks"][0]["command"],
+            cmd("grok", "stop")
+        );
+        assert_eq!(
+            grok["hooks"]["SessionEnd"][0]["hooks"][0]["command"],
+            cmd("grok", "session-end")
+        );
 
         let claude = home.join(".claude/settings.json");
         assert_eq!(
@@ -1525,7 +1584,12 @@ mod tests {
         let post = codex["hooks"]["PostToolUse"].as_array().unwrap();
         assert_eq!(post.len(), 1);
         assert_eq!(post[0]["hooks"][0]["command"], cmd("codex", "context"));
-        assert!(agent_hook_for(home, "codex", "lint").unwrap().registered().is_empty());
+        assert!(
+            agent_hook_for(home, "codex", "lint")
+                .unwrap()
+                .registered()
+                .is_empty()
+        );
         assert!(!agent_hook(home, "codex").unwrap().registered().is_empty());
 
         // An agent's own file goes with its last hook.

@@ -38,10 +38,32 @@ pub fn event(agent: &str, switch: &str) -> Option<EventSpec> {
     let camel = matches!(agent, "cursor" | "copilot");
     match switch {
         "status" if HOOK_AGENTS.contains(&agent) => Some(ev(
-            if camel { "sessionStart" } else { "SessionStart" },
+            if camel {
+                "sessionStart"
+            } else {
+                "SessionStart"
+            },
             None,
             "",
         )),
+        "guard"
+            if matches!(
+                agent,
+                "claude" | "codex" | "gemini" | "qwen" | "copilot" | "grok"
+            ) =>
+        {
+            Some(ev(
+                if agent == "copilot" {
+                    "preToolUse"
+                } else if agent == "gemini" {
+                    "BeforeTool"
+                } else {
+                    "PreToolUse"
+                },
+                None,
+                "guard",
+            ))
+        }
         "stop" => match agent {
             "codex" | "qwen" | "grok" => Some(ev("Stop", None, "stop")),
             "gemini" => Some(ev("AfterAgent", None, "stop")),
@@ -166,7 +188,8 @@ pub fn read(home: &Path, setup: &SetupReport, policy: &Policy) -> Vec<AgentKnowl
             let skill_state = setup
                 .skills
                 .iter()
-                .find(|s| !s.extra && s.agents.iter().any(|a| a == agent))
+                .filter(|s| s.agents.iter().any(|a| a == agent))
+                .find(|s| s.state != MISSING)
                 .map_or(MISSING, |s| s.state.as_str());
             let session_hook = setup.hooks.iter().find(|h| h.agent == agent).cloned();
             let plugin_hooks = agent == "claude"
@@ -251,8 +274,14 @@ mod tests {
             (("gemini".to_string(), "lint".to_string()), false),
         ]);
         let policy = Policy::new(global, agents);
-        assert!(policy.enabled("codex", "stop"), "the agent's own value wins");
-        assert!(!policy.enabled("gemini", "stop"), "no entry: the global value");
+        assert!(
+            policy.enabled("codex", "stop"),
+            "the agent's own value wins"
+        );
+        assert!(
+            !policy.enabled("gemini", "stop"),
+            "no entry: the global value"
+        );
         assert!(!policy.enabled("claude", "stop"));
         assert!(!policy.enabled("", "stop"), "an empty agent is Claude Code");
         assert!(!policy.enabled("gemini", "lint"));
@@ -263,15 +292,24 @@ mod tests {
     #[test]
     fn every_agent_has_a_session_start_and_claude_supports_all_switches() {
         for agent in HOOK_AGENTS {
-            assert!(event(agent, "status").is_some(), "{agent} has no SessionStart");
+            assert!(
+                event(agent, "status").is_some(),
+                "{agent} has no SessionStart"
+            );
         }
         for hook in HOOKS.iter() {
             assert!(supported("claude", hook.name));
         }
-        assert!(event("claude", "stop").is_none(), "the plugin carries Claude's");
+        assert!(
+            event("claude", "stop").is_none(),
+            "the plugin carries Claude's"
+        );
         assert!(!supported("nope", "status"));
         assert!(!supported("codex", "session"), "Codex has no SessionEnd");
-        assert!(!supported("cursor", "stop"), "Cursor's stop only re-prompts");
+        assert!(
+            !supported("cursor", "stop"),
+            "Cursor's stop only re-prompts"
+        );
     }
 
     #[test]

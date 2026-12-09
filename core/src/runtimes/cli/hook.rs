@@ -71,7 +71,16 @@ fn first_str<'a>(object: &'a Map<String, Value>, keys: &[&str]) -> Option<&'a st
 /// JSON string `toolArgs.path`, Cursor's edit hook a top-level `file_path`, and
 /// Codex's `apply_patch` the patch text, whose first file header names it.
 fn tool_file(root: &Map<String, Value>) -> String {
-    const KEYS: [&str; 5] = ["file_path", "absolute_path", "path", "filePath", "file"];
+    const KEYS: [&str; 8] = [
+        "file_path",
+        "absolute_path",
+        "path",
+        "filePath",
+        "file",
+        "target_file",
+        "filepath",
+        "notebook_path",
+    ];
     let args = match root.get("tool_input").or_else(|| root.get("toolArgs")) {
         Some(Value::String(s)) => serde_json::from_str::<Value>(s).ok(),
         Some(other) => Some(other.clone()),
@@ -143,6 +152,7 @@ pub fn run_hook(db: &str, args: &[String]) -> CliResult {
     std::io::stdin().read_to_string(&mut body)?;
     let input = parse_input(&body)?;
     match sub {
+        "guard" => return guard(db, agent, &body, &input),
         "session-start" => {
             let mut f = FlagSet::new("hook session-start");
             f.string_flag("label", "claude-code", "AgentRun label for the session");
@@ -239,8 +249,14 @@ pub fn run_hook(db: &str, args: &[String]) -> CliResult {
                     },
                     CALL_TIMEOUT,
                 )?;
-                if sub == "status" && !r.text.trim().is_empty() {
-                    emit_session_start(agent, &r.text);
+                if sub == "status" {
+                    let level = guidance_level(&c, agent);
+                    let guidance = if level == "spec" {
+                        "Work must be tied to a claimed card task. End with polterware handoff --card <slug> --note \"...\"."
+                    } else {
+                        "The spec-driven flow is available: use cards, claim tasks, and record a handoff."
+                    };
+                    emit_session_start(agent, &format!("{}\n{}", r.text, guidance));
                 } else if sub == "stop" {
                     emit_stop(agent, STOP_REMINDER)
                 }
@@ -252,6 +268,279 @@ pub fn run_hook(db: &str, args: &[String]) -> CliResult {
             "unknown hook {sub:?}: use session-start, session-end, lint, context, status, or stop"
         ))),
     }
+}
+
+fn guidance_level(c: &Clients, agent: &str) -> String {
+    c.unary::<_, local_v1::ListHookSwitchesResponse>(
+        "/polterware.local.v1.AgentRunService/ListHookSwitches",
+        &local_v1::ListHookSwitchesRequest {
+            agent: agent.to_string(),
+        },
+        CALL_TIMEOUT,
+    )
+    .map(|r| r.level)
+    .unwrap_or_default()
+}
+
+fn guard(db: &str, agent: &str, body: &str, input: &Input) -> CliResult {
+    if agentsetup::knowledge_event(agent, "guard").is_none() {
+        return Ok(());
+    }
+    let cwd = if input.cwd.is_empty() {
+        std::env::current_dir()?
+    } else {
+        input.cwd.clone().into()
+    };
+    let roots = guard_roots(&cwd);
+    if roots.is_empty() || !writes_inside(body, &cwd, &roots) {
+        return Ok(());
+    }
+    let c = dial(db)?;
+    let Some(project) = resolve_project_in(&c, "", &cwd.to_string_lossy())? else {
+        return Ok(());
+    };
+    if guidance_level(&c, agent) != "spec" {
+        return Ok(());
+    }
+    let cards: local_v1::ListWorkCardsResponse = c.unary(
+        "/polterware.local.v1.WorkService/ListWorkCards",
+        &local_v1::ListWorkCardsRequest {
+            project_id: project.id,
+            ..Default::default()
+        },
+        CALL_TIMEOUT,
+    )?;
+    if has_claimed_task(&cards.cards) {
+        return Ok(());
+    }
+    let reason = format!(
+        "Claim a card task before editing. Find a card with `polterware query cards`, or create one with `polterware feature new \"<intent>\"`; then run `polterware task claim <slug>#T1 --agent {agent}`. At the end run `polterware handoff --card <slug> --note \"...\"`."
+    );
+    let value = match agent {
+        "gemini" => serde_json::json!({"decision":"deny", "reason":reason}),
+        "copilot" => {
+            serde_json::json!({"permissionDecision":"deny", "permissionDecisionReason":reason})
+        }
+        _ => {
+            serde_json::json!({"hookSpecificOutput":{"hookEventName":"PreToolUse", "permissionDecision":"deny", "permissionDecisionReason":reason}})
+        }
+    };
+    println!("{value}");
+    Ok(())
+}
+
+fn has_claimed_task(cards: &[local_v1::WorkCard]) -> bool {
+    cards
+        .iter()
+        .flat_map(|c| &c.tasks)
+        .any(|t| t.state == "open" && !t.claim_holder.is_empty())
+}
+
+/// Resolve existing ancestors as well as lexical `..`, including symlink escapes.
+fn resolved_path(path: &std::path::Path) -> std::path::PathBuf {
+    let mut normalized = std::path::PathBuf::new();
+    for part in path.components() {
+        match part {
+            std::path::Component::ParentDir => {
+                normalized.pop();
+            }
+            std::path::Component::CurDir => {}
+            _ => normalized.push(part.as_os_str()),
+        }
+    }
+    let mut tail = Vec::new();
+    let mut parent = normalized.as_path();
+    while !parent.exists() {
+        if let Some(name) = parent.file_name() {
+            tail.push(name.to_os_string());
+        }
+        match parent.parent() {
+            Some(p) if p != parent => parent = p,
+            _ => break,
+        }
+    }
+    let mut result = std::fs::canonicalize(parent).unwrap_or_else(|_| parent.to_path_buf());
+    for part in tail.iter().rev() {
+        result.push(part);
+    }
+    let mut clean = std::path::PathBuf::new();
+    for part in result.components() {
+        match part {
+            std::path::Component::ParentDir => {
+                clean.pop();
+            }
+            std::path::Component::CurDir => {}
+            _ => clean.push(part.as_os_str()),
+        }
+    }
+    clean
+}
+
+fn guard_roots(cwd: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let Some(git) = cwd.ancestors().find(|p| p.join(".git").exists()) else {
+        return Vec::new();
+    };
+    let mut roots = vec![resolved_path(git)];
+    let dot = git.join(".git");
+    if dot.is_file() {
+        if let Ok(out) = std::process::Command::new("git")
+            .arg("-C")
+            .arg(git)
+            .args(["rev-parse", "--git-common-dir"])
+            .output()
+        {
+            if out.status.success() {
+                let common = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                let common = if std::path::Path::new(&common).is_absolute() {
+                    common.into()
+                } else {
+                    git.join(common)
+                };
+                if let Some(parent) = resolved_path(&common).parent() {
+                    roots.push(parent.to_path_buf());
+                }
+            }
+        }
+    }
+    roots
+}
+
+fn writes_inside(body: &str, cwd: &std::path::Path, roots: &[std::path::PathBuf]) -> bool {
+    let Ok(value) = serde_json::from_str::<Value>(body) else {
+        return false;
+    };
+    let Some(root) = value.as_object() else {
+        return false;
+    };
+    let name = first_str(root, &["tool_name", "toolName", "tool"])
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let args = match root
+        .get("tool_input")
+        .or_else(|| root.get("toolArgs"))
+        .or_else(|| root.get("tool_args"))
+        .or_else(|| root.get("args"))
+        .or_else(|| root.get("input"))
+    {
+        Some(Value::String(s)) => {
+            serde_json::from_str::<Value>(s).unwrap_or_else(|_| serde_json::json!({"command": s}))
+        }
+        Some(v) => v.clone(),
+        None => Value::Null,
+    };
+    let mut paths = Vec::new();
+    if [
+        "edit",
+        "write",
+        "multiedit",
+        "multi_edit",
+        "write_file",
+        "edit_file",
+        "create_file",
+        "delete_file",
+        "str_replace",
+        "replace",
+    ]
+    .contains(&name.as_str())
+    {
+        let path = args
+            .as_object()
+            .and_then(|a| {
+                first_str(
+                    a,
+                    &[
+                        "file_path",
+                        "absolute_path",
+                        "path",
+                        "filePath",
+                        "file",
+                        "target_file",
+                        "filepath",
+                        "notebook_path",
+                    ],
+                )
+            })
+            .map(str::to_string)
+            .unwrap_or_else(|| tool_file(root));
+        if !path.is_empty() {
+            paths.push(path);
+        }
+    } else if name == "apply_patch" {
+        if let Some(patch) = args
+            .as_object()
+            .and_then(|a| first_str(a, &["command", "input", "patch"]))
+        {
+            for line in patch.lines() {
+                if let Some(path) = [
+                    "*** Update File: ",
+                    "*** Add File: ",
+                    "*** Delete File: ",
+                    "*** Move to: ",
+                ]
+                .iter()
+                .find_map(|p| line.strip_prefix(p))
+                {
+                    paths.push(path.trim().to_string());
+                }
+            }
+        }
+    } else if [
+        "bash",
+        "shell",
+        "exec",
+        "exec_command",
+        "run_shell_command",
+        "shell_command",
+        "run_terminal_cmd",
+        "execute_bash",
+        "local_shell",
+        "terminal",
+    ]
+    .contains(&name.as_str())
+    {
+        if let Some(cmd) = args
+            .as_object()
+            .and_then(|a| first_str(a, &["command", "cmd"]))
+        {
+            let redirect = regex::Regex::new(r#">>?:?\s*([^\s;&|]+)"#).expect("regex");
+            for cap in redirect.captures_iter(cmd) {
+                paths.push(cap[1].trim_matches(['\"', '\'']).to_string());
+            }
+            for segment in cmd.split([';', '|', '&', '\n']) {
+                let words: Vec<_> = segment.split_whitespace().collect();
+                if let Some(i) = words.iter().position(|w| {
+                    matches!(*w, "tee" | "cp" | "mv" | "rm" | "mkdir" | "touch")
+                        || *w == "sed" && words.iter().any(|v| v.starts_with("-i"))
+                }) {
+                    let mut targets: Vec<_> = words[i + 1..]
+                        .iter()
+                        .filter(|w| !w.starts_with('-'))
+                        .copied()
+                        .collect();
+                    if words[i] == "cp" {
+                        targets = targets.last().copied().into_iter().collect();
+                    } else if words[i] == "sed" && !targets.is_empty() {
+                        targets.remove(0);
+                    }
+                    paths.extend(
+                        targets
+                            .iter()
+                            .map(|w| w.trim_matches(['\"', '\'']).to_string()),
+                    );
+                }
+            }
+        }
+    }
+    paths.iter().any(|p| {
+        let path = std::path::Path::new(p);
+        let path = if path.is_absolute() {
+            path.to_path_buf()
+        } else {
+            cwd.join(path)
+        };
+        let path = resolved_path(&path);
+        roots.iter().any(|r| path.starts_with(r))
+    })
 }
 
 const STOP_REMINDER: &str = "Write a handoff before ending: polterware handoff --note \"Goal: … Done: … In progress: … Next: … Touched: …\"";
@@ -354,6 +643,49 @@ mod tests {
     use super::*;
 
     #[test]
+    fn only_an_open_claim_allows_guarded_work() {
+        let mut card = local_v1::WorkCard::default();
+        assert!(!has_claimed_task(&[card.clone()]));
+        card.tasks.push(local_v1::WorkTask {
+            state: "open".into(),
+            claim_holder: "codex".into(),
+            ..Default::default()
+        });
+        assert!(has_claimed_task(&[card.clone()]));
+        card.tasks[0].state = "done".into();
+        assert!(!has_claimed_task(&[card.clone()]));
+        card.tasks[0].state = "open".into();
+        card.tasks[0].claim_holder.clear();
+        assert!(!has_claimed_task(&[card]));
+    }
+
+    #[test]
+    fn guard_only_identifies_writes_inside_repository() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join(".git")).unwrap();
+        let roots = guard_roots(dir.path());
+        let check = |v: Value| writes_inside(&v.to_string(), dir.path(), &roots);
+        assert!(check(
+            serde_json::json!({"tool_name":"Write", "tool_input":{"file_path":"src/a"}})
+        ));
+        assert!(!check(
+            serde_json::json!({"tool_name":"Read", "tool_input":{"file_path":"src/a"}})
+        ));
+        assert!(!check(
+            serde_json::json!({"tool_name":"Write", "tool_input":{"file_path":"/outside/a"}})
+        ));
+        assert!(check(
+            serde_json::json!({"tool_name":"Bash", "tool_input":{"command":"echo x > out"}})
+        ));
+        assert!(check(
+            serde_json::json!({"tool_name":"apply_patch", "tool_input":{"patch":"*** Delete File: a"}})
+        ));
+        assert!(!check(
+            serde_json::json!({"tool_name":"Bash", "tool_input":{"command":"cat a"}})
+        ));
+    }
+
+    #[test]
     fn hook_output_preserves_go_json_field_order() {
         assert_eq!(
             encode_hook_output("SessionStart", "context\n"),
@@ -372,7 +704,10 @@ mod tests {
             take_agent(&args(&["--agent=gemini", "context"])),
             ("gemini".to_string(), args(&["context"]))
         );
-        assert_eq!(take_agent(&args(&["lint"])), (String::new(), args(&["lint"])));
+        assert_eq!(
+            take_agent(&args(&["lint"])),
+            (String::new(), args(&["lint"]))
+        );
     }
 
     #[test]
@@ -429,7 +764,10 @@ mod tests {
             encode_context("gemini", "c"),
             r#"{"hookSpecificOutput":{"additionalContext":"c","hookEventName":"AfterTool"}}"#
         );
-        assert_eq!(encode_context("cursor", "c"), r#"{"additional_context":"c"}"#);
+        assert_eq!(
+            encode_context("cursor", "c"),
+            r#"{"additional_context":"c"}"#
+        );
         assert_eq!(
             encode_stop("claude", "r"),
             r#"{"hookSpecificOutput":{"additionalContext":"r","hookEventName":"Stop"}}"#

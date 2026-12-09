@@ -242,6 +242,8 @@ pub struct AgentKnowledge {
     #[serde(rename = "sessionHook", skip_serializing_if = "Option::is_none")]
     pub session_hook: Option<SessionHook>,
     pub switches: Vec<KnowledgeSwitch>,
+    pub level: String,
+    pub guard: String,
 }
 
 /// AgentSetup is the setup doctor's view: the hook switches, the Claude Code
@@ -325,6 +327,7 @@ pub struct ListHookSwitchesRequest {
 #[serde(default)]
 pub struct ListHookSwitchesResponse {
     pub hooks: Vec<HookSwitch>,
+    pub level: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -355,6 +358,22 @@ pub struct SetAgentKnowledgeSwitchRequest {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SetAgentKnowledgeSwitchResponse {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub setup: Option<AgentSetup>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SetAgentLevelRequest {
+    pub agent: String,
+    pub level: String,
+    #[serde(rename = "projectId")]
+    pub project_id: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SetAgentLevelResponse {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub setup: Option<AgentSetup>,
 }

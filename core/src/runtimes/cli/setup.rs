@@ -10,7 +10,7 @@ use crate::platform::coreclient::CALL_TIMEOUT;
 use crate::{local_v1, providers::agentsetup};
 use std::path::Path;
 use std::time::Duration;
-const USAGE: &str = "usage: polterware setup [doctor] | claude [--uninstall | --enable | --disable | --skill-only] | codex [--uninstall] [--project <id>] | mcp [list] [--json] | add <client|all> | remove <client|all> | knowledge [list] [--json] | on|off <agent|all> <switch|all>";
+const USAGE: &str = "usage: polterware setup [doctor] | claude [--uninstall | --enable | --disable | --skill-only] | codex [--uninstall] [--project <id>] | mcp [list] [--json] | add <client|all> | remove <client|all> | level [list] [--json] | <agent> off|context|spec | knowledge [list] [--json] | on|off <agent|all> <switch|all>";
 const KNOWLEDGE_USAGE: &str =
     "usage: polterware setup knowledge [list] [--json] | on|off <agent|all> <switch|all>";
 const SWITCHES: &str = "/polterware.local.v1.AgentRunService/SetHookSwitch";
@@ -27,11 +27,54 @@ pub fn run_setup(db: &str, args: &[String]) -> CliResult {
     match args[0].as_str() {
         "mcp" => super::mcpsetup::setup_mcp(db, &args[1..]),
         "knowledge" => knowledge(db, &args[1..]),
+        "level" => level(db, &args[1..]),
         "claude" => claude(db, &args[1..]),
         "codex" => codex(db, &args[1..]),
         _ => Err(CliError::message(USAGE)),
     }
 }
+fn level(db: &str, args: &[String]) -> CliResult {
+    if args.is_empty() || args[0] == "list" || args[0] == "--json" {
+        let rest = if args.first().is_some_and(|x| x == "list") {
+            &args[1..]
+        } else {
+            args
+        };
+        let mut f = FlagSet::new("setup level list");
+        f.bool_flag("json", false, "print JSON");
+        f.parse(rest).map_err(p)?;
+        let agents = agent_knowledge(db)?;
+        if f.bool_value("json") {
+            println!(
+                "{}",
+                serde_json::to_string(&agents).map_err(|e| CliError::message(e.to_string()))?
+            );
+        } else {
+            for a in agents {
+                println!("{}  {}  guard {}", a.agent, a.level, a.guard);
+            }
+        }
+        return Ok(());
+    }
+    if args.len() != 2 {
+        return Err(CliError::message(
+            "usage: polterware setup level [list] [--json] | <agent> off|context|spec",
+        ));
+    }
+    let c = dial(db)?;
+    let _: local_v1::SetAgentLevelResponse = c.unary(
+        "/polterware.local.v1.AgentRunService/SetAgentLevel",
+        &local_v1::SetAgentLevelRequest {
+            agent: args[0].clone(),
+            level: args[1].clone(),
+            project_id: String::new(),
+        },
+        Duration::from_secs(60),
+    )?;
+    println!("{} {}", args[0], args[1]);
+    Ok(())
+}
+
 /// `setup knowledge`: what Haunt gives each agent, and one switch for one agent.
 fn knowledge(db: &str, args: &[String]) -> CliResult {
     let mut action = "list";
@@ -134,7 +177,11 @@ fn knowledge_text(agents: &[local_v1::AgentKnowledge]) -> String {
         out.push_str(&format!(
             "{:<8} {:<14} skill {}, mcp {}\n",
             a.agent,
-            if a.present { "installed" } else { "not installed" },
+            if a.present {
+                "installed"
+            } else {
+                "not installed"
+            },
             if a.skill_state.is_empty() {
                 "missing"
             } else {

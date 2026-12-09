@@ -137,6 +137,29 @@ message SessionHook {
   bool current = 5;
 }
 
+// KnowledgeSwitch is one knowledge hook for one agent: whether the agent's CLI
+// has the event (supported), the effective switch (on, the agent's own value or
+// else the global one), and whether its hook entry is in the agent's files
+// (installed).
+message KnowledgeSwitch {
+  string name = 1;
+  string label = 2;
+  bool supported = 3;
+  bool on = 4;
+  bool installed = 5;
+}
+
+// AgentKnowledge is what Haunt gives one agent: whether it is installed, its
+// skill and MCP client state, its SessionStart hook, and each knowledge switch.
+message AgentKnowledge {
+  string agent = 1;
+  bool present = 2;
+  string skill_state = 3;
+  string mcp_state = 4;
+  SessionHook session_hook = 5;
+  repeated KnowledgeSwitch switches = 6;
+}
+
 // AgentSetup is the setup doctor's view: the hook switches, the Claude Code
 // plugin against this binary, and the Codex / other agents path.
 message AgentSetup {
@@ -157,6 +180,7 @@ message AgentSetup {
   ClaudePlugin plugin = 15;
   repeated SessionHook session_hooks = 16;
   repeated string agents = 17;
+  repeated AgentKnowledge agent_knowledge = 18;
 }
 message GetAgentSetupRequest { string project_id = 1; }
 message GetAgentSetupResponse { AgentSetup setup = 1; }
@@ -167,19 +191,30 @@ message ApplyAgentSetupRequest {
 }
 message ApplyAgentSetupResponse { AgentSetup setup = 1; }
 // ListHookSwitches is the cheap read hooks use; GetAgentSetup also runs the doctor.
-message ListHookSwitchesRequest {}
+// With an agent, each switch is that agent's effective value.
+message ListHookSwitchesRequest { string agent = 1; }
 message ListHookSwitchesResponse { repeated HookSwitch hooks = 1; }
 message SetHookSwitchRequest {
   string name = 1;
   bool enabled = 2;
 }
 message SetHookSwitchResponse { repeated HookSwitch hooks = 1; }
+// SetAgentKnowledgeSwitch sets one switch for one agent and installs or removes
+// its hook in the agent's own file.
+message SetAgentKnowledgeSwitchRequest {
+  string agent = 1;
+  string name = 2;
+  bool enabled = 3;
+  string project_id = 4;
+}
+message SetAgentKnowledgeSwitchResponse { AgentSetup setup = 1; }
 
 service AgentRunService {
   rpc GetAgentSetup(GetAgentSetupRequest) returns (GetAgentSetupResponse);
   rpc ApplyAgentSetup(ApplyAgentSetupRequest) returns (ApplyAgentSetupResponse);
   rpc ListHookSwitches(ListHookSwitchesRequest) returns (ListHookSwitchesResponse);
   rpc SetHookSwitch(SetHookSwitchRequest) returns (SetHookSwitchResponse);
+  rpc SetAgentKnowledgeSwitch(SetAgentKnowledgeSwitchRequest) returns (SetAgentKnowledgeSwitchResponse);
   rpc ListMcpSessions(ListMcpSessionsRequest) returns (ListMcpSessionsResponse);
   rpc ListAgentRuns(ListAgentRunsRequest) returns (ListAgentRunsResponse);
   rpc GetAgentRun(GetAgentRunRequest) returns (GetAgentRunResponse);

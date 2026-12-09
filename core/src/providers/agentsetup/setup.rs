@@ -644,25 +644,27 @@ impl Layout {
 struct Spec {
     layout: Layout,
     event: &'static str,
+    matcher: Option<&'static str>,
     timeout: u64,
 }
 
-impl Spec {
-    const fn grouped(event: &'static str, timeout: u64) -> Self {
-        Self {
-            layout: Layout::Grouped,
-            event,
-            timeout,
-        }
-    }
+/// One agent's hook file: where it is, how it is written, and the unit of its
+/// timeouts (seconds, or milliseconds for Gemini and Qwen).
+struct Base {
+    agent: &'static str,
+    path: PathBuf,
+    own_file: bool,
+    layout: Layout,
+    timeout_scale: u64,
 }
 
-/// One agent's SessionStart hook: the file it lives in and how it is written.
+/// One agent's hook for one switch: the file it lives in and how it is written.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AgentHook {
     pub agent: &'static str,
     pub path: PathBuf,
     pub own_file: bool,
+    sub: &'static str,
     spec: Spec,
 }
 
@@ -675,70 +677,87 @@ pub fn claude_settings_path(home: &Path) -> PathBuf {
     home.join(".claude").join("settings.json")
 }
 
-/// The hook for `agent` under `home`, or `None` for an agent without
-/// SessionStart hooks.
-pub fn agent_hook(home: &Path, agent: &str) -> Option<AgentHook> {
-    let (agent, path, own_file, spec) = match agent {
+fn base(home: &Path, agent: &str) -> Option<Base> {
+    let (agent, path, own_file, layout, timeout_scale) = match agent {
         "claude" => (
             "claude",
             claude_settings_path(home),
             false,
-            Spec::grouped(SESSION_START, DEFAULT_TIMEOUT),
+            Layout::Grouped,
+            1,
         ),
         "codex" => {
             let dir = env_dir("CODEX_HOME").unwrap_or_else(|| home.join(".codex"));
-            (
-                "codex",
-                dir.join("hooks.json"),
-                false,
-                Spec::grouped(SESSION_START, DEFAULT_TIMEOUT),
-            )
+            ("codex", dir.join("hooks.json"), false, Layout::Grouped, 1)
         }
         "cursor" => (
             "cursor",
             home.join(".cursor").join("hooks.json"),
             false,
-            Spec {
-                layout: Layout::Flat,
-                event: "sessionStart",
-                timeout: DEFAULT_TIMEOUT,
-            },
+            Layout::Flat,
+            1,
         ),
         "gemini" => (
             "gemini",
             home.join(".gemini").join("settings.json"),
             false,
-            Spec::grouped(SESSION_START, DEFAULT_TIMEOUT * 1000),
+            Layout::Grouped,
+            1000,
         ),
         "qwen" => (
             "qwen",
             home.join(".qwen").join("settings.json"),
             false,
-            Spec::grouped(SESSION_START, DEFAULT_TIMEOUT * 1000),
+            Layout::Grouped,
+            1000,
         ),
         "copilot" => (
             "copilot",
             home.join(".copilot").join("hooks").join("polterware.json"),
             true,
-            Spec {
-                layout: Layout::Copilot,
-                event: "sessionStart",
-                timeout: DEFAULT_TIMEOUT,
-            },
+            Layout::Copilot,
+            1,
         ),
         "grok" => (
             "grok",
             home.join(".grok").join("hooks").join("polterware.json"),
             true,
-            Spec::grouped(SESSION_START, DEFAULT_TIMEOUT),
+            Layout::Grouped,
+            1,
         ),
         _ => return None,
     };
-    Some(AgentHook {
+    Some(Base {
         agent,
         path,
         own_file,
-        spec,
+        layout,
+        timeout_scale,
+    })
+}
+
+/// The SessionStart hook for `agent` under `home`, or `None` for an agent
+/// without SessionStart hooks.
+pub fn agent_hook(home: &Path, agent: &str) -> Option<AgentHook> {
+    agent_hook_for(home, agent, "status")
+}
+
+/// The hook of `agent` that carries `switch` under `home`, or `None` when the
+/// agent's CLI has no event for it. `status` is the SessionStart hook.
+pub fn agent_hook_for(home: &Path, agent: &str, switch: &str) -> Option<AgentHook> {
+    let base = base(home, agent)?;
+    let e = super::knowledge::event(base.agent, switch)?;
+    Some(AgentHook {
+        agent: base.agent,
+        path: base.path,
+        own_file: base.own_file,
+        sub: e.sub,
+        spec: Spec {
+            layout: base.layout,
+            event: e.event,
+            matcher: e.matcher,
+            timeout: DEFAULT_TIMEOUT * base.timeout_scale,
+        },
     })
 }
 
@@ -754,7 +773,16 @@ pub fn hook_command(binary_path: &str) -> String {
 /// The hook command `agent` runs for `binary_path`: `<binary> hook`, with
 /// `--agent <agent>` for every agent but Claude Code.
 pub fn agent_hook_command(binary_path: &str, agent: &str) -> String {
-    let command = hook_command(binary_path);
+    agent_sub_command(binary_path, agent, "")
+}
+
+/// The command of `agent`'s hook for the `polterware hook <sub>` subcommand
+/// (the empty one is the SessionStart status).
+pub fn agent_sub_command(binary_path: &str, agent: &str, sub: &str) -> String {
+    let mut command = hook_command(binary_path);
+    if !sub.is_empty() {
+        command = format!("{command} {sub}");
+    }
     if agent == "claude" {
         return command;
     }
@@ -769,9 +797,18 @@ fn shell_quote(p: &str) -> String {
     format!("'{}'", p.replace('\'', r"'\''"))
 }
 
-/// Reports whether `cmd` is recognized as our session hook command: a
-/// `polterware` binary followed by ` hook` (or ` hook status`).
+/// The subcommands a hook command can run, besides the SessionStart status.
+const HOOK_SUBS: [&str; 5] = ["stop", "lint", "context", "session-start", "session-end"];
+
+/// Reports whether `cmd` is recognized as our hook command: a `polterware`
+/// binary followed by ` hook` (or ` hook status`, or another hook subcommand).
 pub fn is_hook_command(cmd: &str) -> bool {
+    hook_sub(cmd).is_some()
+}
+
+/// The `polterware hook` subcommand `cmd` runs when it is our hook command:
+/// empty for the SessionStart status, else the subcommand.
+fn hook_sub(cmd: &str) -> Option<&'static str> {
     let mut cmd = cmd.trim();
     if let Some((head, agent)) = cmd.rsplit_once(AGENT_FLAG)
         && !agent.is_empty()
@@ -780,16 +817,21 @@ pub fn is_hook_command(cmd: &str) -> bool {
         cmd = head.trim_end();
     }
     let cmd = cmd.trim_matches('\'');
-    let bin = cmd
-        .strip_suffix(" hook status")
-        .or_else(|| cmd.strip_suffix(HOOK_SUFFIX));
-    let Some(bin) = bin else {
-        return false;
+    let (bin, sub) = if let Some(bin) = cmd.strip_suffix(" hook status") {
+        (bin, "")
+    } else if let Some(bin) = cmd.strip_suffix(HOOK_SUFFIX) {
+        (bin, "")
+    } else {
+        HOOK_SUBS.iter().find_map(|sub| {
+            cmd.strip_suffix(&format!(" hook {sub}"))
+                .map(|bin| (bin, *sub))
+        })?
     };
     matches!(
         go_base(bin.trim_end_matches('\'')),
         "haunt" | "polterware" | "haunt-gpui"
     )
+    .then_some(sub)
 }
 
 fn go_base(p: &str) -> &str {
@@ -813,7 +855,7 @@ impl AgentHook {
             return String::new();
         };
         hook_commands(&root, self.spec.layout, self.spec.event)
-            .find(|cmd| is_hook_command(cmd))
+            .find(|cmd| hook_sub(cmd) == Some(self.sub))
             .unwrap_or("")
             .to_string()
     }
@@ -823,13 +865,14 @@ impl AgentHook {
         install_at(
             &self.path,
             &self.spec,
-            &agent_hook_command(binary_path, self.agent),
+            self.sub,
+            &agent_sub_command(binary_path, self.agent, self.sub),
         )
     }
 
     /// Removes the hook, keeping the rest of the file.
     pub fn uninstall(&self) -> Result<()> {
-        uninstall_at(&self.path, &self.spec, self.own_file)
+        uninstall_at(&self.path, &self.spec, self.sub, self.own_file)
     }
 }
 
@@ -864,6 +907,10 @@ fn action_entry(spec: &Spec, command: &str) -> Value {
     if spec.layout != Layout::Flat {
         action.insert("type".into(), Value::String("command".into()));
     }
+    // A flat entry carries its own matcher; a grouped one has it on the group.
+    if let (Layout::Flat, Some(matcher)) = (spec.layout, spec.matcher) {
+        action.insert("matcher".into(), Value::String(matcher.into()));
+    }
     action.insert(
         spec.layout.command_key().into(),
         Value::String(command.into()),
@@ -872,7 +919,7 @@ fn action_entry(spec: &Spec, command: &str) -> Value {
     Value::Object(action)
 }
 
-fn install_at(path: &Path, spec: &Spec, command: &str) -> Result<()> {
+fn install_at(path: &Path, spec: &Spec, sub: &str, command: &str) -> Result<()> {
     let mut root = read_settings(path)?;
     let layout = spec.layout;
     if layout.versioned() && !root.contains_key("version") {
@@ -900,12 +947,12 @@ fn install_at(path: &Path, spec: &Spec, command: &str) -> Result<()> {
 
     let (command_key, timeout_key) = (layout.command_key(), layout.timeout_key());
     let ours = |action: &Map<String, Value>| {
-        is_hook_command(
+        hook_sub(
             action
                 .get(command_key)
                 .and_then(Value::as_str)
                 .unwrap_or(""),
-        )
+        ) == Some(sub)
     };
     let found = match layout {
         Layout::Grouped => list.iter().enumerate().find_map(|(g, group)| {
@@ -940,6 +987,9 @@ fn install_at(path: &Path, spec: &Spec, command: &str) -> Result<()> {
             let entry = action_entry(spec, command);
             if layout == Layout::Grouped {
                 let mut group = Map::new();
+                if let Some(matcher) = spec.matcher {
+                    group.insert("matcher".into(), Value::String(matcher.into()));
+                }
                 group.insert("hooks".into(), Value::Array(vec![entry]));
                 list.push(Value::Object(group));
             } else {
@@ -951,7 +1001,7 @@ fn install_at(path: &Path, spec: &Spec, command: &str) -> Result<()> {
     write_settings_atomic(path, &root)
 }
 
-fn uninstall_at(path: &Path, spec: &Spec, own_file: bool) -> Result<()> {
+fn uninstall_at(path: &Path, spec: &Spec, sub: &str, own_file: bool) -> Result<()> {
     let mut root = read_settings(path)?;
     if root.is_empty() {
         return Ok(());
@@ -966,7 +1016,7 @@ fn uninstall_at(path: &Path, spec: &Spec, own_file: bool) -> Result<()> {
     let command_key = spec.layout.command_key();
     let ours = |h: &Value| {
         h.as_object().is_some_and(|a| {
-            is_hook_command(a.get(command_key).and_then(Value::as_str).unwrap_or(""))
+            hook_sub(a.get(command_key).and_then(Value::as_str).unwrap_or("")) == Some(sub)
         })
     };
 
@@ -1388,6 +1438,105 @@ mod tests {
         assert_eq!(agents, ["codex", "grok"]);
         assert!(r.hooks.iter().all(|h| !h.on));
         assert_eq!(r.agents, ["codex", "grok"]);
+    }
+
+    #[test]
+    fn knowledge_hooks_follow_each_agents_own_events_and_shape() {
+        use crate::providers::agentsetup::{apply_knowledge, knowledge_supported};
+        let f = fixture();
+        let (home, bin, state) = (&f.home, f.binary.as_str(), &f.state);
+        let json = |p: PathBuf| -> Value {
+            serde_json::from_str(&fs::read_to_string(p).unwrap()).unwrap()
+        };
+        let cmd = |agent: &str, sub: &str| format!("{bin} hook {sub} --agent {agent}");
+        let gemini = home.join(".gemini").join("settings.json");
+        fs::create_dir_all(gemini.parent().unwrap()).unwrap();
+        fs::write(&gemini, r#"{"general": {"vimMode": true}}"#).unwrap();
+
+        for agent in HOOK_AGENTS {
+            for switch in ["status", "stop", "lint", "context", "session"] {
+                if knowledge_supported(agent, switch) {
+                    apply_knowledge(home, bin, state, agent, switch, true).unwrap();
+                }
+            }
+        }
+
+        let codex = json(home.join(".codex/hooks.json"));
+        assert_eq!(codex["hooks"]["Stop"][0]["hooks"][0]["command"], cmd("codex", "stop"));
+        let post = codex["hooks"]["PostToolUse"].as_array().unwrap();
+        assert_eq!(post.len(), 2, "lint and context are two groups: {post:?}");
+        assert_eq!(post[0]["matcher"], "apply_patch|Edit|Write");
+        assert_eq!(post[0]["hooks"][0]["command"], cmd("codex", "lint"));
+        assert_eq!(post[1]["hooks"][0]["command"], cmd("codex", "context"));
+        assert!(codex["hooks"].get("SessionEnd").is_none(), "Codex has none");
+
+        let cursor = json(home.join(".cursor/hooks.json"));
+        assert_eq!(cursor["version"], 1);
+        assert_eq!(cursor["hooks"]["afterFileEdit"][0]["command"], cmd("cursor", "lint"));
+        assert_eq!(cursor["hooks"]["postToolUse"][0]["matcher"], "Read|Write");
+        assert_eq!(cursor["hooks"]["sessionEnd"][0]["command"], cmd("cursor", "session-end"));
+        assert!(cursor["hooks"].get("stop").is_none(), "Cursor's stop only re-prompts");
+
+        let g = json(gemini.clone());
+        assert_eq!(g["general"]["vimMode"], true);
+        assert_eq!(g["hooks"]["AfterAgent"][0]["hooks"][0]["command"], cmd("gemini", "stop"));
+        assert_eq!(g["hooks"]["AfterAgent"][0]["hooks"][0]["timeout"], 10000);
+        assert_eq!(g["hooks"]["AfterTool"].as_array().unwrap().len(), 2);
+        assert_eq!(g["hooks"]["SessionEnd"][0]["hooks"][0]["command"], cmd("gemini", "session-end"));
+
+        let qwen = json(home.join(".qwen/settings.json"));
+        assert_eq!(qwen["hooks"]["Stop"][0]["hooks"][0]["command"], cmd("qwen", "stop"));
+        assert_eq!(qwen["hooks"]["PostToolUse"][1]["matcher"], "read_file|write_file|edit");
+
+        let copilot = home.join(".copilot/hooks/polterware.json");
+        let cp = json(copilot.clone());
+        assert_eq!(cp["hooks"]["sessionEnd"][0]["bash"], cmd("copilot", "session-end"));
+        assert!(cp["hooks"].get("postToolUse").is_none(), "Copilot hooks have no matcher");
+
+        let grok = json(home.join(".grok/hooks/polterware.json"));
+        assert_eq!(grok["hooks"]["Stop"][0]["hooks"][0]["command"], cmd("grok", "stop"));
+        assert_eq!(grok["hooks"]["SessionEnd"][0]["hooks"][0]["command"], cmd("grok", "session-end"));
+
+        let claude = home.join(".claude/settings.json");
+        assert_eq!(
+            json(claude)["hooks"]["SessionStart"][0]["hooks"][0]["command"],
+            format!("{bin} hook")
+        );
+
+        // Installing twice changes nothing; the session start hook is its own entry.
+        apply_knowledge(home, bin, state, "codex", "lint", true).unwrap();
+        assert_eq!(
+            json(home.join(".codex/hooks.json"))["hooks"]["PostToolUse"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
+        let hook = agent_hook_for(home, "codex", "stop").unwrap();
+        assert_eq!(hook.registered(), cmd("codex", "stop"));
+        assert_eq!(
+            agent_hook(home, "codex").unwrap().registered(),
+            format!("{bin} hook --agent codex")
+        );
+
+        // Off removes only that switch's entry.
+        apply_knowledge(home, bin, state, "codex", "lint", false).unwrap();
+        let codex = json(home.join(".codex/hooks.json"));
+        let post = codex["hooks"]["PostToolUse"].as_array().unwrap();
+        assert_eq!(post.len(), 1);
+        assert_eq!(post[0]["hooks"][0]["command"], cmd("codex", "context"));
+        assert!(agent_hook_for(home, "codex", "lint").unwrap().registered().is_empty());
+        assert!(!agent_hook(home, "codex").unwrap().registered().is_empty());
+
+        // An agent's own file goes with its last hook.
+        apply_knowledge(home, bin, state, "copilot", "session", false).unwrap();
+        assert!(copilot.exists(), "its SessionStart hook is still there");
+        apply_knowledge(home, bin, state, "copilot", "status", false).unwrap();
+        assert!(!copilot.exists());
+        assert!(
+            apply_knowledge(home, bin, state, "copilot", "lint", true).is_err(),
+            "Copilot has no lint event"
+        );
     }
 
     #[test]

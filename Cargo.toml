@@ -2,6 +2,10 @@
 resolver = "3"
 members = ["app", "core", "tooling/gen-contracts"]
 
+# Polterware's gpui fork: a generic custom-shader primitive, which the crates.io release lacks.
+[patch.crates-io]
+gpui = { git = "https://github.com/polterware/gpui", branch = "main" }
+
 [workspace.package]
 version = "0.1.1"
 edition = "2024"

@@ -932,7 +932,7 @@ impl Render for ActivityView {
                 .child(
                     activity_table(rows.clone(), groups, self, cx)
                         .inset_top(inset)
-                        .fades(theme.color_surface)
+                        .fades(theme.color_main_glass)
                         .gutters(TABLE_INSET)
                         .measure_every_row(),
                 )

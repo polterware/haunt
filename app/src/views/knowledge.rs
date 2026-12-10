@@ -1319,7 +1319,7 @@ impl KnowledgeView {
         let open_ids = opened.clone();
         let mut table = table
             .inset_top(self.inset)
-            .fades(Theme::global(cx).color_surface)
+            .fades(Theme::global(cx).color_main_glass)
             .row_height(ROW_HEIGHT)
             .sort(self.sort, move |column, _, cx| {
                 sorted.update(cx, |view, cx| {

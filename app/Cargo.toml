@@ -15,7 +15,7 @@ path = "src/main.rs"
 haunt-core = { path = "../core" }
 gpui = { version = "0.2.2", default-features = false, features = ["runtime_shaders", "font-kit"] }
 # A sibling checkout replaces it through the workspace's .cargo/config.toml [patch].
-polterware-ui = { git = "https://github.com/polterware/ui" }
+polterware-ui = { git = "https://github.com/polterware/ui", features = ["gpu-bots"] }
 polterware-mermaid = { git = "https://github.com/polterware/ui" }
 libc = "0.2"
 serde = { version = "1.0", features = ["derive"] }

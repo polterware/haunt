@@ -51,26 +51,26 @@ mod tests {
     fn parse_github_remote_cases() {
         let cases = [
             (
-                "git@github.com:polterware/polterware.git",
-                Some("polterware/polterware"),
+                "git@github.com:polterware/haunt.git",
+                Some("polterware/haunt"),
             ),
             (
-                "https://github.com/polterware/polterware",
-                Some("polterware/polterware"),
+                "https://github.com/polterware/haunt",
+                Some("polterware/haunt"),
             ),
             (
-                "https://github.com/polterware/polterware.git",
-                Some("polterware/polterware"),
+                "https://github.com/polterware/haunt.git",
+                Some("polterware/haunt"),
             ),
             (
-                "ssh://git@github.com/polterware/polterware.git",
-                Some("polterware/polterware"),
+                "ssh://git@github.com/polterware/haunt.git",
+                Some("polterware/haunt"),
             ),
             (
-                "https://token@github.com/polterware/polterware/",
-                Some("polterware/polterware"),
+                "https://token@github.com/polterware/haunt/",
+                Some("polterware/haunt"),
             ),
-            ("git@gitlab.com:polterware/polterware.git", None),
+            ("git@gitlab.com:polterware/haunt.git", None),
             ("https://github.com/polterware", None),
             ("", None),
         ];

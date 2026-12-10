@@ -3,7 +3,7 @@
 # polterware-v<version> GitHub release. Run it again to update.
 set -euo pipefail
 
-REPO="polterware/polterware"
+REPO="polterware/haunt"
 GITHUB_API="https://api.github.com/repos/${REPO}/releases"
 
 usage() {

@@ -2,7 +2,7 @@
 
 ## Reporting a vulnerability
 
-Use [GitHub private vulnerability reporting](https://github.com/polterware/polterware/security/advisories/new). Do not open a public issue or discussion for a suspected vulnerability.
+Use [GitHub private vulnerability reporting](https://github.com/polterware/haunt/security/advisories/new). Do not open a public issue or discussion for a suspected vulnerability.
 
 Include the affected version or commit, impact, reproduction steps, and any suggested mitigation. Do not include credentials, personal data, customer data, or production secrets.
 

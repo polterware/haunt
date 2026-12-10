@@ -286,7 +286,7 @@ impl Render for ProjectsView {
                         .child(
                             projects_table(Rc::new(visible), self, cx)
                                 .inset_top(inset)
-                                .fades(theme.color_surface)
+                                .fades(theme.color_main_glass)
                                 .gutters(12.0)
                                 .measure_every_row()
                                 .freeze_once(),

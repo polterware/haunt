@@ -1989,7 +1989,7 @@ impl Render for CanvasEditor {
                     .right_0()
                     .child(trailing_toolbar(
                         self.toolbar(cx),
-                        theme.color_surface,
+                        theme.color_main_glass,
                         theme.page_header_height,
                         theme.radius_surface,
                     )),

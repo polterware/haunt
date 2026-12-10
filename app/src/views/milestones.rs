@@ -1000,7 +1000,7 @@ impl MilestonesView {
             .child(
                 table
                     .inset_top(self.inset)
-                    .fades(Theme::global(cx).color_surface)
+                    .fades(Theme::global(cx).color_main_glass)
                     .gutters(TABLE_INSET)
                     .measure_every_row()
                     .freeze_once(),
@@ -1658,7 +1658,7 @@ impl MilestonesView {
         });
         table = table
             .inset_top(self.inset)
-            .fades(Theme::global(cx).color_surface)
+            .fades(Theme::global(cx).color_main_glass)
             .gutters(TABLE_INSET)
             .measure_every_row()
             .freeze_once();

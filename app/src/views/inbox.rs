@@ -633,7 +633,7 @@ impl Render for InboxView {
             Some(_) => {
                 let table = inbox_table(visible.clone(), &active, &selected, self, cx)
                     .inset_top(inset)
-                    .fades(theme.color_surface);
+                    .fades(theme.color_main_glass);
                 // The gutters sit inside the scroll, whose whole width the columns share out, and the
                 // Widths measure every row, as the web table renders them all, and reflow when
                 // the panel changes the scroll width.

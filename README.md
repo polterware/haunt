@@ -40,7 +40,7 @@ Run `polterware --help` for every command.
 Haunt ships as alpha builds for macOS on Apple Silicon. Install, or update an installed copy, with:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/polterware/polterware/main/scripts/install-desktop.sh | bash
+curl -fsSL https://raw.githubusercontent.com/polterware/haunt/main/scripts/install-desktop.sh | bash
 ```
 
 Run the same command again to update.

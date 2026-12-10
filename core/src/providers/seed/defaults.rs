@@ -243,7 +243,7 @@ fn seed_settings(store: &sqlite::Store) -> Result<()> {
     let settings = projects::Settings {
         project_id: PROJECT_ID.to_string(),
         description: "Project Context and Change Intelligence for AI Coding".to_string(),
-        repository: "polterware/polterware".to_string(),
+        repository: "polterware/haunt".to_string(),
         ..projects::Settings::default()
     };
     store.save_project_settings(settings)?;

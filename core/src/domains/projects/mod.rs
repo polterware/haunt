@@ -144,14 +144,7 @@ mod tests {
     fn repository_needs_a_remote_or_a_clone_and_a_short_handle() {
         assert!(new_repository("r1", "p1", "polterware", "", "/tmp/polterware").is_ok());
         assert!(
-            new_repository(
-                "r1",
-                "p1",
-                "polterware",
-                "github.com/polterware/polterware",
-                ""
-            )
-            .is_ok()
+            new_repository("r1", "p1", "polterware", "github.com/polterware/haunt", "").is_ok()
         );
         assert_eq!(
             new_repository("r1", "p1", "polterware", "", "").unwrap_err(),
